@@ -8,7 +8,6 @@ const state = {
     "conchali", "quinta-normal", "recoleta", "independencia", "renca",
     "quilicura", "maipu", "santiago", "la-florida", "macul", "nunoa", "la-reina",
   ],
-  profiles: [],
   benchmarks: [],
   ufClp: 41614,
   financeConfig: null,
@@ -637,17 +636,6 @@ function getCurrentScrapeParams() {
   };
 }
 
-function applyScrapeParams(p) {
-  if (Array.isArray(p.comunas) && p.comunas.length) { state.selectedComunas = [...p.comunas]; renderSelectedComunas(); }
-  if (p.operation) $("scrapeOperation").value = p.operation;
-  if (p.condition) $("scrapeCondition").value = p.condition;
-  if (Array.isArray(p.property_types)) {
-    $("chkDepto").checked = p.property_types.includes("departamento");
-    $("chkCasa").checked = p.property_types.includes("casa");
-  }
-  if (p.include_rent_comparison !== undefined) $("chkRentCompare").checked = !!p.include_rent_comparison;
-}
-
 function updateScrapeUI(status) {
   if (!status) return;
   const running = !!status.running;
@@ -679,14 +667,6 @@ function startPolling() {
       await Promise.all([loadMeta(), loadProperties()]);
     }
   }, 1400);
-}
-
-async function loadProfiles() {
-  const data = await (await fetch("/api/profiles")).json();
-  state.profiles = data.profiles || [];
-  $("profileSelect").innerHTML =
-    `<option value="">Perfiles guardados (${state.profiles.length})...</option>` +
-    state.profiles.map((pr) => `<option value="${pr.id}">${escHtml(pr.name)}</option>`).join("");
 }
 
 function openBenchModal() {
@@ -769,19 +749,6 @@ function wireEvents() {
   $("btnResumeScrape").addEventListener("click", async () => {
     await fetch("/api/scrape/resume", { method: "POST" });
     $("verifyBanner").classList.add("hidden");
-  });
-  $("btnSaveProfile").addEventListener("click", async () => {
-    const name = prompt("Nombre del perfil:");
-    if (!name || !name.trim()) return;
-    await fetch("/api/profiles", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), params: getCurrentScrapeParams() }),
-    });
-    await loadProfiles();
-  });
-  $("profileSelect").addEventListener("change", (e) => {
-    const pr = state.profiles.find((x) => x.id === Number(e.target.value));
-    if (pr && pr.params) applyScrapeParams(pr.params);
   });
 
   // Filtros reactivos
@@ -867,6 +834,6 @@ function wireEvents() {
 
 (async function init() {
   wireEvents();
-  await Promise.all([loadMeta(), loadProfiles()]);
+  await loadMeta();
   await loadProperties();
 })();
