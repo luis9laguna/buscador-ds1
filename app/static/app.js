@@ -12,6 +12,8 @@ const state = {
   benchmarks: [],
   ufClp: 41614,
   financeConfig: null,
+  scoreConfig: null,
+  editingComunaWeights: {},
   cloudMode: false,
   items: [],
   visibleLimit: 30,
@@ -144,6 +146,181 @@ async function saveAndRecalculateFinance() {
   }
 }
 
+/* ---------- AJUSTE Y DESGLOSE DE PUNTAJE ---------- */
+function getComunaNameBySlug(slug) {
+  const f = state.comunasCatalog.find((c) => c.slug === slug);
+  if (f) return f.name;
+  const f2 = state.comunasInDb.find((c) => c.slug === slug);
+  return f2 ? f2.name : slug;
+}
+
+function renderScoreItemsHtml(p, showHeader = true) {
+  const items = p.score_items || [];
+  if (!items.length) return "";
+  const raw = p.score_raw ?? p.opportunity_score;
+  const max = p.score_max ?? 100;
+  const normNote = max !== 100 ? ` → ${p.opportunity_score}/100` : "";
+
+  const rowsHtml = items.map((it) => {
+    const ratio = it.max_pts > 0 ? it.pts / it.max_pts : 0;
+    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    const cls = ratio >= 0.72 ? "s-good" : ratio >= 0.35 ? "s-mid" : "s-low";
+    return `
+      <div class="score-row">
+        <div class="score-row-top">
+          <div class="score-row-label"><strong>${escHtml(it.label)}:</strong> <span>${escHtml(it.detail)}</span></div>
+          <div class="score-row-pts ${cls}">${it.pts}/${it.max_pts} pts</div>
+        </div>
+        <div class="score-bar-bg"><div class="score-bar-fill ${cls}" style="width:${pct}%"></div></div>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="score-breakdown-box">
+      ${showHeader ? `<div class="score-breakdown-head"><strong>⭐ Desglose de puntaje</strong><strong>${raw}/${max} pts${normNote}</strong></div>` : ""}
+      ${rowsHtml}
+    </div>`;
+}
+
+function applyScoreConfigToUI(scfg) {
+  if (!scfg) return;
+  state.scoreConfig = scfg;
+  $("scBedrooms").value = scfg.w_bedrooms ?? 21;
+  $("scParking").value = scfg.w_parking ?? 16;
+  $("scMetro").value = scfg.w_metro ?? 19;
+  $("scTypeGgcc").value = scfg.w_type_ggcc ?? 11;
+  $("scSurface").value = scfg.w_surface ?? 6;
+  $("scPrice").value = scfg.w_price ?? 17;
+  state.editingComunaWeights = { ...(scfg.comuna_weights || { conchali: 10, "quinta-normal": 6, "la-florida": 3 }) };
+  renderScoreComunasEditor();
+  updateScoreLiveTotal();
+}
+
+function renderScoreComunasEditor() {
+  const listEl = $("scoreComunasList");
+  if (!listEl) return;
+  const entries = Object.entries(state.editingComunaWeights).sort((a, b) => Number(b[1]) - Number(a[1]));
+  if (!entries.length) {
+    listEl.innerHTML = `<p class="muted">Sin comunas con bono extra (todas 0 pts).</p>`;
+  } else {
+    listEl.innerHTML = entries.map(([slug, pts]) => `
+      <div class="score-comuna-row" data-slug="${escHtml(slug)}">
+        <strong>${escHtml(getComunaNameBySlug(slug))}</strong>
+        <div class="score-comuna-row-right">
+          <input type="number" class="input score-cfg-input sc-comuna-pts" data-slug="${escHtml(slug)}" min="0" max="50" value="${Number(pts)}" />
+          <span class="muted">pts</span>
+          <button type="button" class="btn-icon sc-comuna-del" data-slug="${escHtml(slug)}" title="Quitar">✕</button>
+        </div>
+      </div>`).join("");
+
+    listEl.querySelectorAll(".sc-comuna-pts").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const s = inp.dataset.slug;
+        const val = Math.max(0, Math.min(50, Math.round(Number(inp.value) || 0)));
+        state.editingComunaWeights[s] = val;
+        updateScoreLiveTotal();
+      });
+    });
+    listEl.querySelectorAll(".sc-comuna-del").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        delete state.editingComunaWeights[btn.dataset.slug];
+        renderScoreComunasEditor();
+        updateScoreLiveTotal();
+      });
+    });
+  }
+
+  // Rellenar selector de comunas disponibles que aún no están en la lista
+  const sel = $("scNewComunaSelect");
+  if (sel) {
+    const pool = (state.comunasInDb.length ? state.comunasInDb : state.comunasCatalog)
+      .filter((c) => c.slug !== "estacion-central" && !(c.slug in state.editingComunaWeights))
+      .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    sel.innerHTML = pool.length
+      ? pool.map((c) => `<option value="${escHtml(c.slug)}">${escHtml(c.name)}</option>`).join("")
+      : `<option value="">Todas agregadas</option>`;
+  }
+}
+
+function updateScoreLiveTotal() {
+  const num = (id) => Math.max(0, Math.min(50, Math.round(Number($(id).value) || 0)));
+  const comVals = Object.values(state.editingComunaWeights).map((v) => Math.max(0, Math.round(Number(v) || 0)));
+  const maxCom = comVals.length ? Math.max(...comVals) : 0;
+  const total = num("scBedrooms") + num("scParking") + num("scMetro") + num("scTypeGgcc") + num("scSurface") + num("scPrice") + maxCom;
+
+  $("scComunaMaxLabel").textContent = `${maxCom} pts`;
+  const badge = $("scoreTotalBadge");
+  badge.textContent = `${total} pts`;
+  badge.classList.toggle("non-100", total !== 100);
+  $("scoreTotalHint").textContent = total === 100
+    ? "Suma exacta de 100 pts: cada bloque aporta sus puntos directos sin reescalar."
+    : `Suma ${total} pts: la nota final de cada tarjeta se normalizará automáticamente sobre 100.`;
+}
+
+function readScoreConfigFromUI() {
+  const num = (id) => Math.max(0, Math.min(50, Math.round(Number($(id).value) || 0)));
+  const cleanComunas = {};
+  for (const [slug, val] of Object.entries(state.editingComunaWeights)) {
+    const v = Math.max(0, Math.min(50, Math.round(Number(val) || 0)));
+    if (v > 0) cleanComunas[slug] = v;
+  }
+  return {
+    w_bedrooms: num("scBedrooms"),
+    w_parking: num("scParking"),
+    w_metro: num("scMetro"),
+    w_type_ggcc: num("scTypeGgcc"),
+    w_surface: num("scSurface"),
+    w_price: num("scPrice"),
+    comuna_weights: cleanComunas,
+  };
+}
+
+function openScoreConfigModal() {
+  applyScoreConfigToUI(state.scoreConfig || {
+    w_bedrooms: 21, w_parking: 16, w_metro: 19, w_type_ggcc: 11, w_surface: 6, w_price: 17,
+    comuna_weights: { conchali: 10, "quinta-normal": 6, "la-florida": 3 },
+  });
+  openModal("scoreConfigModal");
+}
+
+async function saveScoreConfig() {
+  const resp = await fetch("/api/score-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(readScoreConfigFromUI()),
+  });
+  if (resp.ok) {
+    state.scoreConfig = await resp.json();
+    closeModal("scoreConfigModal");
+    await loadProperties();
+    showToast("🏆 Puntajes guardados y recalculados");
+  }
+}
+
+async function resetScoreConfig() {
+  const resp = await fetch("/api/score-config/reset", { method: "POST" });
+  if (resp.ok) {
+    const cfg = await resp.json();
+    applyScoreConfigToUI(cfg);
+    await loadProperties();
+    showToast("↺ Puntajes restaurados por defecto");
+  }
+}
+
+window.openScoreDetailModal = function (id) {
+  const p = state.items.find((x) => x.id === id);
+  if (!p) return;
+  state.activeModalPropId = id;
+  const raw = p.score_raw ?? p.opportunity_score;
+  const max = p.score_max ?? 100;
+  $("scoreDetailTitle").textContent = max === 100
+    ? `⭐ Puntaje: ${p.opportunity_score}/100 pts`
+    : `⭐ Puntaje: ${p.opportunity_score}/100 (${raw}/${max} pts)`;
+  $("scoreDetailSubtitle").textContent = `${p.comuna} · ${fmtUF(p.price_uf, 0)} · ${p.title}`;
+  $("scoreDetailBody").innerHTML = renderScoreItemsHtml(p, false);
+  openModal("scoreDetailModal");
+};
+
 /* ---------- COMUNAS ---------- */
 function renderSelectedComunas() {
   const wrap = $("selectedComunas");
@@ -247,6 +424,7 @@ async function loadMeta(refreshUf = false) {
   state.benchmarks = data.rent_benchmarks || [];
   state.cloudMode = !!data.cloud_mode;
   applyFinanceConfigToUI(data.finance_config);
+  applyScoreConfigToUI(data.score_config);
 
   $("ufValue").textContent = fmtCLP(data.uf.value);
   $("comunasDatalist").innerHTML = state.comunasCatalog.map((c) => `<option value="${escHtml(c.name)}"></option>`).join("");
@@ -532,7 +710,7 @@ function renderCards(items) {
           <div class="card-badges">
             <div class="badge-stack">
               <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}</div>
-              <span class="score-pill ${scoreClass(p.opportunity_score)}">${p.opportunity_score} pts</span>
+              <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">${p.opportunity_score} pts ⓘ</button>
             </div>
             <button type="button" class="card-close-btn" onclick="hideProperty(${p.id})" title="Tachar / descartar">✕</button>
           </div>
@@ -649,9 +827,7 @@ window.openDetailModal = async function (id) {
     $("modalFinanceDetail").classList.add("hidden");
   }
 
-  const breakdownHtml = (p.score_breakdown || []).length
-    ? `<div class="modal-finance"><strong>⭐ Desglose puntaje (${p.opportunity_score}/100):</strong><br>${p.score_breakdown.map((s) => `• ${escHtml(s)}`).join("<br>")}</div>`
-    : "";
+  const breakdownHtml = renderScoreItemsHtml(p, true);
   const warns = (f.plan_warnings || []).map((w) => `<div class="note-mini">⚠️ ${escHtml(w)}</div>`).join("");
   $("modalHighlights").innerHTML = breakdownHtml + warns;
 
@@ -739,6 +915,7 @@ function wireEvents() {
   $("btnOpenFilters").addEventListener("click", () => openModal("filtersModal"));
   $("btnOpenFinance").addEventListener("click", () => openModal("financeModal"));
 
+  $("menuScore").addEventListener("click", () => { closeMenu(); openScoreConfigModal(); });
   $("menuFavs").addEventListener("click", () => {
     closeMenu();
     $("fFavs").checked = !$("fFavs").checked;
@@ -765,6 +942,28 @@ function wireEvents() {
   });
 
   $("btnApplyFinance").addEventListener("click", saveAndRecalculateFinance);
+  $("btnSaveScoreConfig").addEventListener("click", saveScoreConfig);
+  $("btnResetScoreConfig").addEventListener("click", resetScoreConfig);
+  ["scBedrooms", "scParking", "scMetro", "scTypeGgcc", "scSurface", "scPrice"].forEach((id) => {
+    $(id).addEventListener("input", updateScoreLiveTotal);
+  });
+  $("btnAddScoreComuna").addEventListener("click", () => {
+    const slug = $("scNewComunaSelect").value;
+    const pts = Math.max(1, Math.min(50, Math.round(Number($("scNewComunaPts").value) || 5)));
+    if (!slug) return;
+    state.editingComunaWeights[slug] = pts;
+    renderScoreComunasEditor();
+    updateScoreLiveTotal();
+  });
+  $("btnScoreDetailAdjust").addEventListener("click", () => {
+    closeModal("scoreDetailModal");
+    openScoreConfigModal();
+  });
+  $("btnScoreDetailInfo").addEventListener("click", () => {
+    const pid = state.activeModalPropId;
+    closeModal("scoreDetailModal");
+    if (pid) openDetailModal(pid);
+  });
 
   // Scraper
   $("btnAddComuna").addEventListener("click", () => { addComuna($("comunaInput").value); $("comunaInput").value = ""; });

@@ -61,6 +61,16 @@ def _load_finance_config() -> FinanceConfig:
     return FinanceConfig()
 
 
+def _load_score_config() -> analytics.ScoreConfig:
+    meta = database.get_meta("score_config")
+    if meta:
+        try:
+            return analytics.ScoreConfig.from_dict(json.loads(meta["value"]))
+        except Exception:
+            pass
+    return analytics.ScoreConfig()
+
+
 class LoginRequest(BaseModel):
     password: str
 
@@ -127,6 +137,18 @@ class FinanceConfigRequest(BaseModel):
     l7_max_distance_m: int = 800
 
 
+class ScoreConfigRequest(BaseModel):
+    w_bedrooms: int = Field(default=21, ge=0, le=50)
+    w_parking: int = Field(default=16, ge=0, le=50)
+    w_metro: int = Field(default=19, ge=0, le=50)
+    w_type_ggcc: int = Field(default=11, ge=0, le=50)
+    w_surface: int = Field(default=6, ge=0, le=50)
+    w_price: int = Field(default=17, ge=0, le=50)
+    comuna_weights: dict[str, int] = Field(
+        default_factory=lambda: {"conchali": 10, "quinta-normal": 6, "la-florida": 3}
+    )
+
+
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
@@ -172,6 +194,7 @@ def api_meta(refresh_uf: bool = False) -> dict[str, Any]:
         "comunas": COMUNAS,
         "rent_benchmarks": benchmarks,
         "finance_config": _load_finance_config().to_dict(),
+        "score_config": _load_score_config().to_dict(),
         "scrape": scrape_manager.get_status(),
         "cloud_mode": CLOUD_MODE,
         "auth_enabled": auth.is_auth_enabled(),
@@ -191,6 +214,27 @@ def api_save_finance_config(body: FinanceConfigRequest) -> dict[str, Any]:
     database.set_meta("finance_config", json.dumps(cfg.to_dict(), ensure_ascii=False))
     gist_sync.push_to_gist_async()
     return cfg.to_dict()
+
+
+@app.get("/api/score-config")
+def api_get_score_config() -> dict[str, Any]:
+    return _load_score_config().to_dict()
+
+
+@app.post("/api/score-config")
+def api_save_score_config(body: ScoreConfigRequest) -> dict[str, Any]:
+    scfg = analytics.ScoreConfig.from_dict(body.model_dump())
+    database.set_meta("score_config", json.dumps(scfg.to_dict(), ensure_ascii=False))
+    gist_sync.push_to_gist_async()
+    return scfg.to_dict()
+
+
+@app.post("/api/score-config/reset")
+def api_reset_score_config() -> dict[str, Any]:
+    scfg = analytics.ScoreConfig()
+    database.set_meta("score_config", json.dumps(scfg.to_dict(), ensure_ascii=False))
+    gist_sync.push_to_gist_async()
+    return scfg.to_dict()
 
 
 @app.post("/api/uf")
@@ -272,8 +316,9 @@ def api_list_properties(
     uf_clp = float(uf_service.get_uf_value()["value"])
     benchmarks = database.get_rent_benchmarks()
     fin_cfg = _load_finance_config()
+    score_cfg = _load_score_config()
 
-    enriched, _ = analytics.enrich_properties(raw_props, benchmarks, uf_clp, finance_cfg=fin_cfg)
+    enriched, _ = analytics.enrich_properties(raw_props, benchmarks, uf_clp, finance_cfg=fin_cfg, score_cfg=score_cfg)
     excl_list = [c.strip() for c in exclude_comunas.split(",") if c.strip()] if exclude_comunas else None
     filtered, summary = analytics.apply_post_filters(
         enriched,
@@ -289,6 +334,7 @@ def api_list_properties(
     return {
         "uf_clp": uf_clp,
         "finance_config": fin_cfg.to_dict(),
+        "score_config": score_cfg.to_dict(),
         "summary": summary,
         "items": ordered,
     }

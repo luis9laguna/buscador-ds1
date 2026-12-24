@@ -34,6 +34,7 @@
         <div class="menu-wrap">
           <button type="button" class="top-btn" id="btnMenu" aria-label="Más opciones">☰</button>
           <div id="menuDropdown" class="menu-dropdown hidden">
+            <button type="button" class="menu-item" id="menuScore">🏆 Ajustar Puntaje</button>
             <button type="button" class="menu-item" id="menuFavs">⭐ Ver solo Favoritos (<span id="menuFavCount">0</span>)</button>
             <button type="button" class="menu-item" id="menuHidden">🗑️ Tachadas / Descartadas (<span id="hiddenCount">0</span>)</button>
             <button type="button" class="menu-item" id="menuBenchmarks">📊 Arriendos de referencia</button>
@@ -427,8 +428,8 @@
       </div>
       <div class="modal-body">
         <div id="modalMeta" class="modal-meta"></div>
-        <div id="modalFinanceDetail" class="modal-finance"></div>
         <div id="modalHighlights"></div>
+        <div id="modalFinanceDetail" class="modal-finance"></div>
         <h4 class="sec-h">📈 Historial de precios</h4>
         <div id="modalHistory" class="history-list"></div>
         <h4 class="sec-h">📝 Tus notas</h4>
@@ -512,6 +513,116 @@
         <input type="file" id="backupFileInput" accept=".db,.sqlite,.sqlite3" class="input" />
         <div class="modal-footer">
           <button id="btnUploadBackup" class="btn btn-primary btn-sm">⬆️ Subir y actualizar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 9: DESGLOSE RÁPIDO DE PUNTAJE DE UNA PROPIEDAD -->
+  <div id="scoreDetailModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="scoreDetailModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="scoreDetailTitle">⭐ Desglose del puntaje</h3>
+        <button class="btn-icon" data-close="scoreDetailModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="scoreDetailSubtitle" class="muted"></div>
+        <div id="scoreDetailBody"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnScoreDetailInfo">ℹ️ Ver ficha completa</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnScoreDetailAdjust">🏆 Ajustar puntajes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 10: EXPLICACIÓN Y AJUSTE DE PUNTAJES -->
+  <div id="scoreConfigModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="scoreConfigModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>🏆 Cómo se calcula y Ajustar Puntaje</h3>
+        <button class="btn-icon" data-close="scoreConfigModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="score-cfg-banner">
+          <div>
+            <strong>Total máximo configurado: <span id="scoreTotalBadge" class="score-total-pill">100 pts</span></strong>
+            <div id="scoreTotalHint" class="muted">Cada categoría escala sus tramos proporcionalmente al máximo que le asignes.</div>
+          </div>
+        </div>
+
+        <div class="score-cfg-list">
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>🛏️ Dormitorios</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scBedrooms" class="input score-cfg-input" min="0" max="50" value="21" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules">3+ dorms: <strong>100%</strong> · 2D económico DS1 Tramo 2 (≤1.600 UF): <strong>43%</strong> · 2D normal: <strong>14%</strong> · 1D: <strong>0%</strong>.</p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>🚗 Estacionamiento</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scParking" class="input score-cfg-input" min="0" max="50" value="16" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules">Confirmado en aviso, descripción o filtro PI: <strong>100%</strong> · No confirmado: <strong>0%</strong>.</p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>🚇 Cercanía Metro / Próxima Línea 7</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scMetro" class="input score-cfg-input" min="0" max="50" value="19" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules">≤700 m Metro operativo o ≤800 m Próxima L7: <strong>100%</strong> · ≤1,2 km Metro: <strong>53%</strong> · ≤1,8 km: <strong>21%</strong> · Más lejos / sin GPS: <strong>0%</strong>.</p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>🏠 Tipo de propiedad y Gastos Comunes (GGCC)</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scTypeGgcc" class="input score-cfg-input" min="0" max="50" value="11" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules"><strong>Casa (sin GGCC): 100%</strong> · Depto GGCC &lt;$50k (increíble): <strong>82%</strong> · ≤$60k (muy bueno): <strong>64%</strong> · ≤$70k (bueno): <strong>45%</strong> · Normal o no informado: <strong>27%</strong> · &gt;$95k (alto): <strong>9%</strong>.</p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>📐 Superficie (Depto vs Casa)</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scSurface" class="input score-cfg-input" min="0" max="50" value="6" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules">
+              <strong>Depto:</strong> ≥60 m² increíble (<strong>100%</strong>) · 55–59 m² bastante buena (<strong>83%</strong>) · 50–54 m² decente (<strong>67%</strong>) · 48–49 m² justa (<strong>33%</strong>) · 45–47 m² chica (<strong>17%</strong>) · &lt;45 m² (<strong>0%</strong>).<br>
+              <strong>Casa (incl. patio/estac.):</strong> ≥110 m² amplia (<strong>100%</strong>) · 85–109 m² buena (<strong>83%</strong>) · 68–84 m² decente (<strong>67%</strong>) · 55–67 m² justa (<strong>33%</strong>) · &lt;55 m² (<strong>0%</strong>).
+            </p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>💰 Precio, Dividendo y UF/m²</strong>
+              <label class="score-cfg-inp-wrap"><input type="number" id="scPrice" class="input score-cfg-input" min="0" max="50" value="17" /> <span>pts máx.</span></label>
+            </div>
+            <p class="score-cfg-rules">Dividendo (<strong>64%</strong> del bloque: increíble ≤80% ideal / ideal / dentro del límite / hasta +10%) · Bono DS1 Tramo 2 (<strong>18%</strong>) · Precio/m² bajo mediana zona (<strong>18%</strong>: ≤-15% / -5% / &lt;0%).</p>
+          </div>
+
+          <div class="score-cfg-card">
+            <div class="score-cfg-head">
+              <strong>📍 Comunas preferidas</strong>
+              <span class="muted">Máx. automático: <strong id="scComunaMaxLabel">10 pts</strong></span>
+            </div>
+            <p class="score-cfg-rules">Asigna puntos extra a tus comunas favoritas. El tope de esta categoría es el mayor puntaje de tu lista.</p>
+            <div id="scoreComunasList" class="score-comuna-list"></div>
+            <div class="score-comuna-add">
+              <select id="scNewComunaSelect" class="input"></select>
+              <input type="number" id="scNewComunaPts" class="input score-cfg-input" min="1" max="50" value="5" placeholder="pts" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddScoreComuna">+ Agregar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnResetScoreConfig">↺ Restaurar por defecto</button>
+          <button type="button" class="btn btn-primary" id="btnSaveScoreConfig">💾 Guardar y recalcular</button>
         </div>
       </div>
     </div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -12,11 +13,119 @@ from app.finance import FinanceConfig, evaluate_property_finance
 from app.metro_santiago import haversine_m
 
 
+DEFAULT_COMUNA_WEIGHTS: dict[str, int] = {
+    "conchali": 10,
+    "quinta-normal": 6,
+    "la-florida": 3,
+}
+
+
+@dataclass
+class ScoreConfig:
+    """Pesos máximos personalizables por categoría del puntaje (por defecto suman 100 pts)."""
+
+    w_bedrooms: int = 21
+    w_parking: int = 16
+    w_metro: int = 19
+    w_type_ggcc: int = 11
+    w_surface: int = 6
+    w_price: int = 17
+    comuna_weights: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_COMUNA_WEIGHTS))
+
+    @property
+    def max_comuna_pts(self) -> int:
+        vals = [int(v) for v in (self.comuna_weights or {}).values() if int(v) > 0]
+        return max(vals) if vals else 0
+
+    @property
+    def total_max_pts(self) -> int:
+        return (
+            self.w_bedrooms
+            + self.w_parking
+            + self.w_metro
+            + self.w_type_ggcc
+            + self.w_surface
+            + self.max_comuna_pts
+            + self.w_price
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d["w_comuna"] = self.max_comuna_pts
+        d["total_max_pts"] = self.total_max_pts
+        return d
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any] | None) -> "ScoreConfig":
+        if not raw or not isinstance(raw, dict):
+            return cls()
+        defaults = cls()
+
+        def _clamp(key: str, default_val: int) -> int:
+            val = raw.get(key)
+            if val is None or val == "":
+                return default_val
+            return max(0, min(50, int(round(float(val)))))
+
+        cw_raw = raw.get("comuna_weights")
+        cw: dict[str, int] = {}
+        if isinstance(cw_raw, dict):
+            for k, v in cw_raw.items():
+                slug = str(k).strip().lower()
+                if not slug:
+                    continue
+                iv = max(0, min(50, int(round(float(v or 0)))))
+                if iv > 0:
+                    cw[slug] = iv
+        else:
+            cw = dict(DEFAULT_COMUNA_WEIGHTS)
+
+        return cls(
+            w_bedrooms=_clamp("w_bedrooms", defaults.w_bedrooms),
+            w_parking=_clamp("w_parking", defaults.w_parking),
+            w_metro=_clamp("w_metro", defaults.w_metro),
+            w_type_ggcc=_clamp("w_type_ggcc", defaults.w_type_ggcc),
+            w_surface=_clamp("w_surface", defaults.w_surface),
+            w_price=_clamp("w_price", defaults.w_price),
+            comuna_weights=cw,
+        )
+
+
+def extract_ggcc_clp(text: str) -> int | None:
+    """Extrae gastos comunes mensuales en CLP si se mencionan en título o descripción."""
+    if not text:
+        return None
+    low = text.lower()
+    if re.search(r"sin\s+(?:pago\s+de\s+)?(?:gastos?\s+comunes?|gg\.?cc\.?)|no\s+paga\s+(?:gastos?\s+comunes?|gg\.?cc\.?)", low):
+        return 0
+    m = re.search(
+        r"(?:gastos?\s+comunes?|gg\.?cc\.?|g\.?c\.?)\s*(?:de|aprox\.?|aproximados?|mensuales?|:|es|son|desde)?\s*(?:de|:)?\s*\$?\s*([\d]{1,3}(?:[\.,]\d{3})+|\d{2,6})\s*(mil|k)?\b",
+        low,
+    )
+    if not m:
+        return None
+    num_str = m.group(1)
+    unit = (m.group(2) or "").lower()
+    clean = re.sub(r"[^\d]", "", num_str)
+    if not clean:
+        return None
+    val = int(clean)
+    if unit in ("mil", "k") and 10 <= val <= 350:
+        val *= 1000
+    elif 15 <= val <= 250 and "." not in num_str and "," not in num_str:
+        # Ej. "gastos comunes 55" -> $55.000
+        val *= 1000
+    if 15000 <= val <= 350000:
+        return val
+    return None
+
+
 def enrich_properties(
     properties: list[dict[str, Any]],
     rent_benchmarks: list[dict[str, Any]],
     uf_clp: float,
     finance_cfg: FinanceConfig | None = None,
+    score_cfg: ScoreConfig | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Enriquece cada propiedad con:
@@ -24,9 +133,10 @@ def enrich_properties(
     - Arriendo estimado de la zona, Cap Rate bruto anual (%) y años de recuperación
     - Simulación DS1 (Tramo 2 / 3 / 4), tasa rebajada vivienda nueva y dividendo mensual estimado
     - Flujo mensual neto si se arrienda (Arriendo − Dividendo) y calce con el plan del comprador
-    - Puntaje de potencial (0-100) y razones claras
+    - Puntaje transparente y configurable (X / MAX pts por categoría)
     """
     cfg = finance_cfg or FinanceConfig()
+    scfg = score_cfg or ScoreConfig()
 
     # 1. Indexar benchmarks de arriendo
     bench_map: dict[tuple[str, str, int], dict[str, Any]] = {}
@@ -164,105 +274,230 @@ def enrich_properties(
             pass
         p["days_tracked"] = days_tracked
 
-        # Puntaje aditivo transparente (0-100) según prioridad exacta del usuario:
-        # 1) 3D + Estacionamiento (hasta 37 pts)
-        # 2) Cercanía al Metro / Próxima L7 <= 800m (hasta 19 pts)
-        # 3) Casa > Departamento (hasta 11 pts)
-        # 4) Superficie >= 50 m² (hasta 6 pts)
-        # 5) Comuna preferida: Conchalí (+10) > Quinta Normal (+6) > La Florida (+3)
-        # 6) Precio / Dividendo / UF/m² (hasta 17 pts)
-        score = 0.0
-        score_breakdown: list[str] = []
+        # Detectar GGCC declarados en texto del aviso (solo para departamentos)
+        detected_ggcc_clp = (
+            extract_ggcc_clp(f"{p.get('title') or ''} {p.get('description_snippet') or ''}")
+            if p_type != "casa"
+            else 0
+        )
+        p["detected_ggcc_clp"] = detected_ggcc_clp
+
+        # Puntaje transparente y personalizable por categorías (cada bloque reporta X / MAX pts)
+        score_items: list[dict[str, Any]] = []
         highlights: list[str] = []
 
-        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 37 pts)
+        def _scale(max_w: int, ratio: float) -> int:
+            if max_w <= 0 or ratio <= 0:
+                return 0
+            return min(max_w, max(0, int(round(max_w * ratio))))
+
+        def _add_item(key: str, label: str, detail: str, pts: int, max_pts: int) -> None:
+            if max_pts <= 0:
+                return
+            score_items.append({
+                "key": key,
+                "label": label,
+                "detail": detail,
+                "pts": int(pts),
+                "max_pts": int(max_pts),
+            })
+
+        # 1. Dormitorios
         if beds is not None and int(beds) >= 3:
-            score += 21
-            score_breakdown.append(f"+21 pts: {beds} dormitorios")
+            b_pts = scfg.w_bedrooms
+            b_det = f"{beds} dormitorios"
         elif beds == 2 and price_uf is not None and float(price_uf) <= cfg.t2_max_uf:
-            score += 9
-            score_breakdown.append("+9 pts: 2D económico (DS1 Tramo 2)")
+            b_pts = _scale(scfg.w_bedrooms, 0.43)
+            b_det = "2 dormitorios (económico DS1 T2)"
         elif beds == 2:
-            score += 3
-            score_breakdown.append("+3 pts: 2 dormitorios")
+            b_pts = _scale(scfg.w_bedrooms, 0.14)
+            b_det = "2 dormitorios"
+        elif beds == 1:
+            b_pts = 0
+            b_det = "1 dormitorio"
+        else:
+            b_pts = 0
+            b_det = "No informado"
+        _add_item("bedrooms", "Dormitorios", b_det, b_pts, scfg.w_bedrooms)
 
+        # 2. Estacionamiento
         if (p.get("parking") or 0) >= 1 or fin.get("has_parking"):
-            score += 16
-            score_breakdown.append(f"+16 pts: Estacionamiento confirmado ({p.get('parking') or 1})")
+            pk_count = p.get("parking") or 1
+            pk_pts = scfg.w_parking
+            pk_det = f"Confirmado ({pk_count})"
             highlights.append("Estacionamiento confirmado")
+        else:
+            pk_pts = 0
+            pk_det = "No confirmado"
+        _add_item("parking", "Estacionamiento", pk_det, pk_pts, scfg.w_parking)
 
-        # 2. Cercanía al Metro operativo o Próxima Línea 7 <= 800m (hasta 19 pts)
+        # 3. Cercanía al Metro operativo o Próxima Línea 7 <= l7_max_distance_m
         eff_m = fin.get("metro_effective_distance_m")
         if fin.get("metro_category") == "muy_cerca":
-            score += 19
+            m_pts = scfg.w_metro
             if fin.get("l7_category") == "muy_cerca" and (fin.get("metro_actual_category") != "muy_cerca"):
-                score_breakdown.append(f"+19 pts: Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)")
+                m_det = f"Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)"
                 highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
             else:
-                score_breakdown.append(f"+19 pts: Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)")
+                m_det = f"Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)"
                 highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
         elif fin.get("metro_category") == "cerca":
-            score += 10
-            score_breakdown.append(f"+10 pts: Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)")
+            m_pts = _scale(scfg.w_metro, 0.53)
+            m_det = f"Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)"
         elif eff_m is not None and eff_m <= 1800:
-            score += 4
-            score_breakdown.append(f"+4 pts: Metro a {eff_m / 1000:.1f} km")
+            m_pts = _scale(scfg.w_metro, 0.21)
+            m_det = f"Caminable ({eff_m / 1000:.1f} km)"
+        elif eff_m is not None:
+            m_pts = 0
+            m_det = f"Lejos del Metro ({eff_m / 1000:.1f} km)"
+        else:
+            m_pts = 0
+            m_det = "Sin GPS en aviso"
+        _add_item("metro", "Metro / L7", m_det, m_pts, scfg.w_metro)
 
-        # 3. Casa suma más que Departamento (hasta 11 pts)
+        # 4. Tipo de propiedad y Gastos Comunes (Casa sin GGCC = 100%; Depto según GGCC si figura)
         if p_type == "casa":
-            score += 11
-            score_breakdown.append("+11 pts: Casa (sin GGCC)")
+            tg_pts = scfg.w_type_ggcc
+            tg_det = "Casa (sin GGCC)"
             highlights.append("Casa (sin GGCC)")
         else:
-            score += 3
-            score_breakdown.append("+3 pts: Departamento")
+            if detected_ggcc_clp is not None:
+                gg_fmt = f"${detected_ggcc_clp:,.0f}".replace(",", ".")
+                if detected_ggcc_clp == 0:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.82)
+                    tg_det = "Depto sin GGCC (increíble)"
+                elif detected_ggcc_clp < 50000:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.82)
+                    tg_det = f"Depto · GGCC increíble ({gg_fmt})"
+                elif detected_ggcc_clp <= 60000:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.64)
+                    tg_det = f"Depto · GGCC muy bueno ({gg_fmt})"
+                elif detected_ggcc_clp <= 70000:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.45)
+                    tg_det = f"Depto · GGCC bueno ({gg_fmt})"
+                elif detected_ggcc_clp <= 95000:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.27)
+                    tg_det = f"Depto · GGCC normal ({gg_fmt})"
+                else:
+                    tg_pts = _scale(scfg.w_type_ggcc, 0.09)
+                    tg_det = f"Depto · GGCC alto ({gg_fmt})"
+            else:
+                tg_pts = _scale(scfg.w_type_ggcc, 0.27)
+                tg_det = "Departamento (GGCC no informado)"
+        _add_item("type_ggcc", "Tipo y GGCC", tg_det, tg_pts, scfg.w_type_ggcc)
 
-        # 4. Superficie >= 50 m² (hasta 6 pts)
-        if surface is not None:
-            s_val = float(surface)
-            if s_val >= 60:
-                score += 6
-                score_breakdown.append(f"+6 pts: Amplia ({s_val:.0f} m²)")
-            elif s_val >= 50:
-                score += 4
-                score_breakdown.append(f"+4 pts: Buen tamaño ({s_val:.0f} m² ≥ 50 m²)")
+        # 5. Superficie (rangos distintos para Depto vs Casa)
+        surf_useful = float(p["surface_useful_m2"]) if p.get("surface_useful_m2") else None
+        surf_total = float(p["surface_total_m2"]) if p.get("surface_total_m2") else None
+        if p_type == "casa":
+            s_ref = surf_total or surf_useful
+            if s_ref is None:
+                sf_pts, sf_det = 0, "Metraje no informado"
+            elif s_ref >= 110 or (surf_useful is not None and surf_useful >= 85):
+                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (casa amplia con patio)"
+            elif s_ref >= 85 or (surf_useful is not None and surf_useful >= 70):
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (casa bastante buena)"
+            elif s_ref >= 68 or (surf_useful is not None and surf_useful >= 60):
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (casa decente)"
+            elif s_ref >= 55 or (surf_useful is not None and surf_useful >= 50):
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (casa justa)"
+            else:
+                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (casa pequeña)"
+        else:
+            s_ref = surf_useful or surf_total
+            if s_ref is None:
+                sf_pts, sf_det = 0, "Metraje no informado"
+            elif s_ref >= 60:
+                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (increíble ≥60 m²)"
+            elif s_ref >= 55:
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (bastante buena)"
+            elif s_ref >= 50:
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (decente)"
+            elif s_ref >= 48:
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (justa)"
+            elif s_ref >= 45:
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.17), f"{s_ref:.0f} m² (chica)"
+            else:
+                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (muy pequeña)"
+        _add_item("surface", "Superficie", sf_det, sf_pts, scfg.w_surface)
 
-        # 5. Comunas preferidas (Conchalí +10 > Quinta Normal +6 > La Florida +3)
-        if c_slug == "conchali":
-            score += 10
-            score_breakdown.append("+10 pts: Comuna preferida (Conchalí)")
-        elif c_slug == "quinta-normal":
-            score += 6
-            score_breakdown.append("+6 pts: Comuna preferida (Quinta Normal)")
-        elif c_slug == "la-florida":
-            score += 3
-            score_breakdown.append("+3 pts: Comuna preferida (La Florida)")
+        # 6. Comuna preferida (pesos personalizables por comuna)
+        max_com = scfg.max_comuna_pts
+        com_pts = min(max_com, int(scfg.comuna_weights.get(c_slug, 0))) if max_com > 0 else 0
+        com_name = p.get("comuna") or c_slug
+        com_det = f"{com_name} (preferida)" if com_pts > 0 else f"{com_name} (sin bono extra)"
+        _add_item("comuna", "Comuna", com_det, com_pts, max_com)
 
-        # 6. Precio / Dividendo / Valor relativo (hasta 17 pts)
-        if fin.get("applicable"):
-            if fin.get("is_ideal_dividend"):
-                score += 11
-                score_breakdown.append(f"+11 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
-                highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
-            elif fin.get("within_dividend_limit"):
-                score += 7
-                score_breakdown.append(f"+7 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+        # 7. Precio, Dividendo y Valor/m² (dividido proporcionalmente dentro de w_price)
+        w_pr = scfg.w_price
+        if w_pr > 0:
+            w_t2 = round(w_pr * 0.18)
+            w_ufm2 = round(w_pr * 0.18)
+            w_div = max(0, w_pr - w_t2 - w_ufm2)
+            pr_pts = 0
+            pr_parts: list[str] = []
 
-            if fin.get("subsidy_code") == "ds1_t2":
-                score += 3
-                score_breakdown.append(f"+3 pts: DS1 Tramo 2 ({fin['subsidy_uf']:.0f} UF subsidio)")
+            if fin.get("applicable") and fin.get("dividend_clp") is not None:
+                div_val = float(fin["dividend_clp"])
+                div_fmt = f"${div_val:,.0f}".replace(",", ".")
+                ideal_lim = cfg.max_dividend_casa_clp * 0.85 if p_type == "casa" else cfg.ideal_dividend_depto_clp
+                max_lim = cfg.max_dividend_casa_clp if p_type == "casa" else cfg.max_dividend_depto_clp
+                if div_val <= ideal_lim * 0.80:
+                    pr_pts += w_div
+                    pr_parts.append(f"Div. increíble ({div_fmt})")
+                    highlights.append(f"Dividendo increíble ({div_fmt}/mes)")
+                elif fin.get("is_ideal_dividend"):
+                    pr_pts += _scale(w_div, 0.91)
+                    pr_parts.append(f"Div. ideal ({div_fmt})")
+                    highlights.append(f"Dividendo ideal ({div_fmt}/mes)")
+                elif fin.get("within_dividend_limit"):
+                    pr_pts += _scale(w_div, 0.64)
+                    pr_parts.append(f"Div. en límite ({div_fmt})")
+                elif div_val <= max_lim * 1.10:
+                    pr_pts += _scale(w_div, 0.27)
+                    pr_parts.append(f"Div. algo sobre tope ({div_fmt})")
+                else:
+                    pr_parts.append(f"Div. alto ({div_fmt})")
 
-        if uf_m2_diff_pct is not None:
-            if uf_m2_diff_pct <= -10:
-                score += 3
-                score_breakdown.append(f"+3 pts: Precio/m² {abs(uf_m2_diff_pct):.0f}% bajo la zona")
-                highlights.append(f"{abs(uf_m2_diff_pct):.0f}% bajo la zona")
-            elif uf_m2_diff_pct <= 0:
-                score += 1
-                score_breakdown.append("+1 pt: Precio/m² bajo mediana zona")
+                if fin.get("subsidy_code") == "ds1_t2":
+                    pr_pts += w_t2
+                    pr_parts.append(f"DS1 T2 ({fin['subsidy_uf']:.0f} UF)")
+            else:
+                pr_parts.append("Sin simulación DS1")
 
-        score_int = max(0, min(100, round(score)))
+            if uf_m2_diff_pct is not None:
+                if uf_m2_diff_pct <= -15:
+                    pr_pts += w_ufm2
+                    pr_parts.append(f"{abs(uf_m2_diff_pct):.0f}% bajo zona")
+                    highlights.append(f"{abs(uf_m2_diff_pct):.0f}% bajo la zona")
+                elif uf_m2_diff_pct <= -5:
+                    pr_pts += _scale(w_ufm2, 0.67)
+                    pr_parts.append(f"{abs(uf_m2_diff_pct):.0f}% bajo zona")
+                elif uf_m2_diff_pct <= 0:
+                    pr_pts += _scale(w_ufm2, 0.33)
+                    pr_parts.append("Bajo mediana zona")
+
+            pr_pts = min(w_pr, pr_pts)
+            _add_item("price", "Precio y Dividendo", " · ".join(pr_parts), pr_pts, w_pr)
+
+        score_raw = sum(it["pts"] for it in score_items)
+        score_max = sum(it["max_pts"] for it in score_items)
+        if score_max == 100:
+            score_int = max(0, min(100, int(score_raw)))
+        elif score_max > 0:
+            score_int = max(0, min(100, int(round((score_raw / score_max) * 100))))
+        else:
+            score_int = 0
+
+        score_breakdown = [
+            f"{it['label']}: {it['detail']} — {it['pts']}/{it['max_pts']} pts"
+            for it in score_items
+        ]
+
         p["opportunity_score"] = score_int
+        p["score_raw"] = score_raw
+        p["score_max"] = score_max
+        p["score_items"] = score_items
         p["score_breakdown"] = score_breakdown
         p["highlights"] = highlights[:5]
 

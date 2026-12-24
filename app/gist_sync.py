@@ -56,13 +56,17 @@ def export_user_state() -> dict[str, Any]:
         fin_meta = conn.execute(
             "SELECT value FROM app_meta WHERE key = 'finance_config'"
         ).fetchone()
+        score_meta = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'score_config'"
+        ).fetchone()
 
     return {
-        "version": 1,
+        "version": 2,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "properties": [dict(r) for r in user_props],
         "profiles": [dict(r) for r in profiles],
         "finance_config": json.loads(fin_meta["value"]) if fin_meta else None,
+        "score_config": json.loads(score_meta["value"]) if score_meta else None,
     }
 
 
@@ -107,6 +111,15 @@ def import_user_state(payload: dict[str, Any]) -> int:
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
                 """,
                 (json.dumps(payload["finance_config"], ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+            )
+
+        if payload.get("score_config"):
+            conn.execute(
+                """
+                INSERT INTO app_meta(key, value, updated_at) VALUES ('score_config', ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (json.dumps(payload["score_config"], ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
             )
     return restored
 
