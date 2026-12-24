@@ -32,7 +32,14 @@ def on_startup() -> None:
 async def private_auth_middleware(request: Request, call_next):
     """Protege toda la app con cookie firmada cuando APP_PASSWORD está configurado."""
     path = request.url.path
-    if not auth.is_auth_enabled() or path in ("/login", "/api/auth/login", "/api/auth/logout", "/healthz"):
+    if not auth.is_auth_enabled() or path in (
+        "/login",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/healthz",
+        "/static/manifest.json",
+        "/static/icon.svg",
+    ):
         return await call_next(request)
 
     token = request.cookies.get(auth.COOKIE_NAME)

@@ -1,0 +1,17 @@
+{
+  "name": "Buscador Inmobiliario DS1",
+  "short_name": "Buscador DS1",
+  "description": "Buscador inmobiliario Chile con simulador DS1 Tramo 2/3/4, dividendo real, Metro/L7 y arriendos.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

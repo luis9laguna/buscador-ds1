@@ -2,9 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
   <title>Buscador Inmobiliario Chile — Plan DS1, Dividendo y Arriendo</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
@@ -296,10 +300,16 @@
 
       <!-- SELECTOR MULTI-COMUNA -->
       <div class="multi-comuna-bar">
-        <span class="multi-comuna-label">📍 Filtrar comunas (puedes elegir varias):</span>
+        <span class="multi-comuna-label">📍 Comunas:</span>
         <div id="filterComunaChips" class="multi-comuna-chips"></div>
       </div>
 
+      <div class="mobile-filter-toggle-row">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnToggleFiltersGrid">🎛️ Más filtros (UF, Dorm, Metro, Orden)</button>
+        <span id="visibleCounterInline" class="muted"></span>
+      </div>
+
+      <div id="filtersGridWrap">
       <div class="filters-grid">
         <div class="field">
           <label>Operación</label>
@@ -397,8 +407,9 @@
       </div>
 
       <div class="filters-bottom">
-        <span class="muted">Tip: desmarca <strong>"Solo las que cumplen Mi Plan DS1"</strong> si quieres ver todas las ofertas de la base de datos.</span>
+        <span class="muted">Tip: desmarca <strong>"Solo Mi Plan DS1"</strong> si quieres ver todas las ofertas de la base de datos.</span>
         <button class="btn btn-ghost btn-sm" id="btnResetFilters">Restaurar filtros</button>
+      </div>
       </div>
     </section>
 
@@ -407,11 +418,17 @@
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-icon">🏙️</div>
         <h3>No hay ofertas que coincidan con los filtros actuales</h3>
-        <p class="muted">Prueba desmarcando "Solo las que cumplen Mi Plan DS1" o ejecuta una nueva búsqueda en tus comunas objetivo arriba.</p>
+        <p class="muted">Prueba desmarcando "Solo Mi Plan DS1" o ejecuta una nueva búsqueda en tus comunas objetivo arriba.</p>
       </div>
       <div id="cardsGrid" class="cards-grid"></div>
+      <div id="loadMoreWrap" class="load-more-wrap hidden">
+        <button type="button" class="btn btn-secondary btn-lg" id="btnLoadMore">Cargar más ofertas</button>
+      </div>
     </section>
   </main>
+
+  <!-- TOAST DE CONFIRMACIÓN + DESHACER -->
+  <div id="toastBox" class="toast hidden"></div>
 
   <!-- MODAL: HISTORIAL DE PRECIO Y NOTAS -->
   <div id="detailModal" class="modal hidden">

@@ -354,8 +354,45 @@ code {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(365px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 16px;
+}
+.load-more-wrap {
+  display: flex; justify-content: center; margin-top: 20px;
+}
+.mobile-filter-toggle-row {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 80;
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid var(--primary);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 28px);
+}
+.toast button {
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .prop-card {
@@ -564,10 +601,59 @@ code {
   .scraper-grid { grid-template-columns: repeat(2, 1fr); }
   .field-wide { grid-column: span 2; }
   .kpi-strip { grid-template-columns: repeat(3, 1fr); }
-  .filters-grid { grid-template-columns: repeat(3, 1fr); }
+  .filters-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 680px) {
-  .finance-grid, .scraper-grid, .filters-grid { grid-template-columns: 1fr; }
+@media (max-width: 720px) {
+  .topbar-inner { padding: 10px 12px; gap: 8px; }
+  .brand-logo { width: 34px; height: 34px; font-size: 18px; }
+  .brand h1 { font-size: 1rem; }
+  .subtitle { display: none; }
+  .topbar-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .topbar-actions::-webkit-scrollbar { display: none; }
+  .topbar-actions > * { flex-shrink: 0; }
+
+  .container { padding: 12px 10px 92px; gap: 12px; }
+  .panel { padding: 12px; border-radius: 10px; }
+  .panel-header h2 { font-size: 0.95rem; }
+
+  .finance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scraper-grid { grid-template-columns: 1fr; }
   .field-wide { grid-column: span 1; }
-  .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-card { padding: 9px 11px; }
+  .kpi-val { font-size: 1.08rem; }
+
+  .smart-plan-bar { padding: 9px 10px; }
+  .plan-toggle { font-size: 0.82rem; }
+  .multi-comuna-bar { flex-wrap: nowrap; overflow-x: auto; padding: 7px 8px; scrollbar-width: none; }
+  .multi-comuna-bar::-webkit-scrollbar { display: none; }
+  .multi-comuna-chips { flex-wrap: nowrap; }
+  .comuna-filter-pill { flex-shrink: 0; padding: 6px 11px; font-size: 0.8rem; }
+
+  .mobile-filter-toggle-row { display: flex; }
+  .filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .cards-grid { grid-template-columns: 1fr; gap: 12px; }
+  .card-media { height: 170px; }
+  .card-body { padding: 11px 12px; }
+  .card-footer { padding: 9px 11px; }
+  .icon-btn { min-height: 36px; padding: 6px 9px; font-size: 0.82rem; }
+  .card-footer .btn-sm { min-height: 36px; padding: 6px 12px; }
+
+  .modal { padding: 8px; align-items: end; }
+  .modal-content { max-height: 90vh; border-radius: 16px 16px 10px 10px; }
+  .modal-header { padding: 12px 14px; }
+  .modal-body { padding: 12px 14px; }
+  .cmp-table th { width: 125px; font-size: 0.78rem; }
+  .cmp-table td { min-width: 175px; font-size: 0.8rem; }
+
+  .toast { left: 12px; right: 12px; bottom: 14px; justify-content: space-between; }
+  .compare-bar { bottom: 10px; width: calc(100vw - 20px); justify-content: space-between; }
 }

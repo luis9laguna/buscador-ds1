@@ -14,12 +14,33 @@ const state = {
   ufClp: 41614,
   financeConfig: null,
   items: [],
+  visibleLimit: 30,
   compareIds: [],
   pollTimer: null,
+  toastTimer: null,
   activeModalPropId: null,
 };
 
 const $ = (id) => document.getElementById(id);
+
+function showToast(message, actionLabel = null, onAction = null) {
+  const box = $("toastBox");
+  if (!box) return;
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  box.innerHTML = `<span>${escHtml(message)}</span>`;
+  if (actionLabel && onAction) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = actionLabel;
+    btn.addEventListener("click", () => {
+      box.classList.add("hidden");
+      onAction();
+    });
+    box.appendChild(btn);
+  }
+  box.classList.remove("hidden");
+  state.toastTimer = setTimeout(() => box.classList.add("hidden"), 5000);
+}
 
 function fmtCLP(val) {
   if (val === null || val === undefined || isNaN(val)) return "—";
@@ -248,6 +269,7 @@ async function loadProperties() {
   const resp = await fetch(`/api/properties?${qs}`);
   const data = await resp.json();
   state.items = data.items || [];
+  state.visibleLimit = 30;
   renderKPIs(data.summary || {});
   renderCards(state.items);
 }
@@ -405,12 +427,28 @@ function openCompareModal() {
 function renderCards(items) {
   const grid = $("cardsGrid");
   const empty = $("emptyState");
+  const moreWrap = $("loadMoreWrap");
+  const counterEl = $("visibleCounterInline");
   if (!items.length) {
     grid.innerHTML = "";
     empty.classList.remove("hidden");
+    if (moreWrap) moreWrap.classList.add("hidden");
+    if (counterEl) counterEl.textContent = "0 ofertas";
     return;
   }
   empty.classList.add("hidden");
+
+  const slice = items.slice(0, state.visibleLimit);
+  const remaining = items.length - slice.length;
+  if (counterEl) counterEl.textContent = `${items.length} ofertas`;
+  if (moreWrap) {
+    if (remaining > 0) {
+      moreWrap.classList.remove("hidden");
+      $("btnLoadMore").textContent = `Cargar más ofertas (mostrando ${slice.length} de ${items.length})`;
+    } else {
+      moreWrap.classList.add("hidden");
+    }
+  }
 
   const placeholderImg =
     "data:image/svg+xml;charset=utf-8," +
@@ -418,7 +456,7 @@ function renderCards(items) {
       `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" fill="#475569" font-family="sans-serif" font-size="18" text-anchor="middle">Sin imagen</text></svg>`
     );
 
-  grid.innerHTML = items
+  grid.innerHTML = slice
     .map((p) => {
       const f = p.finance || {};
       const portalBadge =
@@ -592,6 +630,7 @@ window.toggleFavorite = async function (id, nextVal) {
     body: JSON.stringify({ is_favorite: nextVal }),
   });
   await Promise.all([loadProperties(), loadMeta()]);
+  showToast(nextVal ? "⭐ Guardada en Favoritos" : "Quitada de Favoritos");
 };
 
 window.hideProperty = async function (id) {
@@ -600,7 +639,22 @@ window.hideProperty = async function (id) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ is_hidden: true }),
   });
+  state.compareIds = state.compareIds.filter((x) => x !== id);
+  updateCompareBar();
   await Promise.all([loadProperties(), loadMeta()]);
+  showToast("✕ Propiedad tachada (guardada en 🗑️ Tachadas)", "↩️ Deshacer", () => {
+    window.restorePropertySilent(id);
+  });
+};
+
+window.restorePropertySilent = async function (id) {
+  await fetch(`/api/properties/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_hidden: false }),
+  });
+  await Promise.all([loadProperties(), loadMeta()]);
+  showToast("↩️ Propiedad repuesta en la lista");
 };
 
 window.restoreProperty = async function (id) {
@@ -948,6 +1002,16 @@ function wireEvents() {
     window.location.href = `/api/export?${buildFilterQuery()}`;
   });
   $("btnHidden").addEventListener("click", openHiddenModal);
+  $("btnLoadMore").addEventListener("click", () => {
+    state.visibleLimit += 30;
+    renderCards(state.items);
+  });
+  $("btnToggleFiltersGrid").addEventListener("click", () => {
+    const hidden = $("filtersGridWrap").classList.toggle("hidden");
+    $("btnToggleFiltersGrid").textContent = hidden
+      ? "🎛️ Más filtros (UF, Dorm, Metro, Orden)"
+      : "🎛️ Ocultar filtros";
+  });
   $("btnOpenCompare").addEventListener("click", openCompareModal);
   $("btnClearCompare").addEventListener("click", () => {
     state.compareIds = [];
@@ -1023,6 +1087,7 @@ function wireEvents() {
     $("btnToggleFinance").textContent = "Mostrar";
     $("scraperBody").classList.add("hidden");
     $("btnToggleScraper").textContent = "Mostrar";
+    $("filtersGridWrap").classList.add("hidden");
   }
   wireEvents();
   await Promise.all([loadMeta(), loadProfiles()]);
