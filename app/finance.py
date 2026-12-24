@@ -48,7 +48,7 @@ class FinanceConfig:
     min_price_uf: float = 1400.0  # Bajo 1.400 UF suele haber mucha propiedad deteriorada o block
     min_bedrooms_default: int = 3
     allow_2d_under_t2: bool = True  # Permite 2D solo si entra en DS1 Tramo 2 (<= 1.600 UF)
-    require_parking_strict: bool = False
+    require_parking_strict: bool = True  # Por defecto exige estacionamiento confirmado (aviso o descripción)
     exclude_blocks: bool = True  # Excluir blocks / vivienda social / propiedades muy deterioradas
     maipu_require_metro: bool = False  # Sin restricción especial en Maipú
     l7_max_distance_m: int = 800  # Máximo 800 m para considerar atractiva la Próxima Línea 7
@@ -409,16 +409,27 @@ def evaluate_property_finance(
     elif baths == 1 and (beds or 0) >= 3:
         plan_reasons_ok.append("3D + 1B (mejor aprovechamiento del espacio)")
 
-    # Estacionamiento
-    if parking is not None and int(parking) >= 1:
-        plan_reasons_ok.append(f"Con estacionamiento ({parking})")
-    elif parking == 0:
+    # Estacionamiento (revisa campo estructurado, título y descripción completa, incluyendo abreviaciones como '1E', '+E', 'c/est')
+    full_txt = f"{prop.get('title') or ''} {prop.get('address') or ''} {prop.get('description_snippet') or ''}".lower()
+    inferred_parking = parking
+    if inferred_parking is None:
+        if re.search(r"sin\s+(estacionamiento|estac\.?)", full_txt):
+            inferred_parking = 0
+        elif re.search(
+            r"(\bestacionamiento|\bestac\.?\b|\bgarage\b|\bcochera\b|\b[1-4]\s*e\b|\+\s*e\b|\bc/\s*e(st)?\b|\bcon\s+est\b|entrada\s+de\s+auto|veh[ií]culo)",
+            full_txt,
+        ):
+            inferred_parking = 1
+
+    if inferred_parking is not None and int(inferred_parking) >= 1:
+        plan_reasons_ok.append(f"Con estacionamiento ({inferred_parking})")
+    elif inferred_parking == 0:
         meets_parking = False
         plan_warnings.append("Aviso indica SIN estacionamiento")
     else:
         if cfg.require_parking_strict:
             meets_parking = False
-        plan_warnings.append("Estacionamiento no confirmado en tarjeta (revisar ficha)")
+        plan_warnings.append("Estacionamiento no confirmado en aviso ni descripción")
 
     # Dividendo
     if is_ideal_div:
@@ -484,6 +495,7 @@ def evaluate_property_finance(
         "extra_cash_with_broker_clp": extra_cash_with_broker_clp,
         "net_rent_cashflow_clp": net_rent_cashflow_clp,
         "meets_plan": meets_plan,
+        "has_parking": bool(inferred_parking and int(inferred_parking) >= 1),
         "plan_reasons_ok": plan_reasons_ok,
         "plan_warnings": plan_warnings,
         **space_info,

@@ -13,12 +13,12 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- BARRA SUPERIOR COMPACTA (1 SOLA LÍNEA) -->
+  <!-- BARRA SUPERIOR LIMPIA SIN SOLAPAMIENTO -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-logo">🏠</div>
-        <span class="brand-title">Buscador DS1</span>
+        <span class="brand-title">DS1</span>
         <button type="button" class="uf-pill" id="ufBadge" title="Toca para editar/actualizar UF">
           <span>UF</span><strong id="ufValue">...</strong>
         </button>
@@ -27,10 +27,10 @@
 
       <div class="topbar-actions">
         <button type="button" class="top-btn top-btn-primary" id="btnOpenFilters">
-          🎛️ Filtros <span id="activeFiltersBadge" class="mini-badge hidden">0</span>
+          🎛️ <span class="btn-lbl">Filtros</span><span id="activeFiltersBadge" class="mini-badge hidden">0</span>
         </button>
         <button type="button" class="top-btn" id="btnOpenFinance" title="Configurar ahorro, subsidio DS1, tasa y topes">
-          ⚙️ Mi Plan
+          ⚙️ <span class="btn-lbl">Mi Plan</span>
         </button>
         <div class="menu-wrap">
           <button type="button" class="top-btn" id="btnMenu" aria-label="Más opciones">☰</button>
@@ -41,7 +41,6 @@
             <button type="button" class="menu-item" id="menuExport">📥 Exportar a Excel (.xlsx)</button>
             <button type="button" class="menu-item" id="menuBackup">💾 Respaldo / Subir BD</button>
             <button type="button" class="menu-item" id="menuScrape">🔎 Actualizar ofertas (TOCTOC / PI)</button>
-            <button type="button" class="menu-item" id="menuRuns">🕒 Historial de búsquedas</button>
             <button type="button" class="menu-item menu-danger hidden" id="btnLogout">🔒 Cerrar sesión</button>
           </div>
         </div>
@@ -49,9 +48,8 @@
     </div>
   </header>
 
-  <!-- CONTENIDO PRINCIPAL LIMPIO -->
+  <!-- CONTENIDO PRINCIPAL -->
   <main class="container">
-    <!-- BARRA RÁPIDA DE COMUNAS + ORDEN + CONTADOR -->
     <section class="quick-bar">
       <div id="filterComunaChips" class="comuna-strip"></div>
 
@@ -75,13 +73,12 @@
             <option value="uf_m2_asc">💎 Menor UF/m²</option>
             <option value="price_asc">💰 Menor UF</option>
             <option value="surface_desc">📐 Más m²</option>
-            <option value="price_drop">📉 Bajó de precio</option>
+            <option value="price_drop">📉 ¡Bajaron de precio!</option>
           </select>
         </div>
       </div>
     </section>
 
-    <!-- GRILLA DE PROPIEDADES -->
     <section id="resultsSection">
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-icon">🏙️</div>
@@ -113,7 +110,7 @@
     <div class="modal-backdrop" data-close="filtersModal"></div>
     <div class="modal-content">
       <div class="modal-header">
-        <h3>🎛️ Filtros de búsqueda</h3>
+        <h3>🎛️ Filtros</h3>
         <button class="btn-icon" data-close="filtersModal">✕</button>
       </div>
       <div class="modal-body">
@@ -122,20 +119,12 @@
             <input type="checkbox" id="fMeetsPlan" checked />
             <div>
               <strong>🎯 Solo Mi Plan DS1</strong>
-              <div class="hint">≥1.400 UF · sin blocks · 3D+ (o 2D ≤1.600 UF) · dentro de tu tope de dividendo</div>
+              <div class="hint">≥1.400 UF · sin blocks · 3D+ (o 2D ≤1.600 UF) · con estac. · dentro de tu tope de dividendo</div>
             </div>
-          </label>
-          <label class="check-box">
-            <input type="checkbox" id="fExcludeGuetos" checked />
-            <span>Excluir Estación Central y Peñalolén</span>
           </label>
           <label class="check-box">
             <input type="checkbox" id="fDedupe" checked />
             <span>🔗 Fusionar avisos repetidos (PI + TOCTOC)</span>
-          </label>
-          <label class="check-box">
-            <input type="checkbox" id="fParking" />
-            <span>🚗 Solo con estacionamiento confirmado</span>
           </label>
           <label class="check-box">
             <input type="checkbox" id="fAuctions" />
@@ -147,10 +136,7 @@
           </label>
           <label class="check-box">
             <input type="checkbox" id="fDrops" />
-            <div>
-              <span>📉 Solo Bajas de precio</span>
-              <div class="hint">Muestra propiedades que bajaron su precio respecto a búsquedas anteriores</div>
-            </div>
+            <span>📉 ¡Bajaron de precio!</span>
           </label>
         </div>
 
@@ -189,7 +175,7 @@
             </select>
           </div>
           <div class="field span-2">
-            <label>🚇 Cercanía al Metro (incluye Próxima Línea 7)</label>
+            <label>🚇 Cercanía al Metro (L7 máx. 800 m)</label>
             <select id="fMetro" class="input">
               <option value="todas" selected>Ambas (cerca y lejos)</option>
               <option value="muy_cerca">🚇 Muy cerca — Hoy o Próxima L7 (≤ 800 m)</option>
@@ -243,12 +229,12 @@
     </div>
   </div>
 
-  <!-- MODAL 2: MI PLAN FINANCIERO DS1 (LA JUGUERA) -->
+  <!-- MODAL 2: MI PLAN FINANCIERO DS1 -->
   <div id="financeModal" class="modal hidden">
     <div class="modal-backdrop" data-close="financeModal"></div>
     <div class="modal-content">
       <div class="modal-header">
-        <h3>⚙️ Mi Plan Financiero DS1 (Simulador)</h3>
+        <h3>⚙️ Mi Plan DS1</h3>
         <button class="btn-icon" data-close="financeModal">✕</button>
       </div>
       <div class="modal-body">
@@ -307,9 +293,9 @@
         </div>
 
         <div class="checks-stack">
+          <label class="check-box"><input type="checkbox" id="finParkingStrict" checked /> <span>🚗 Exigir estacionamiento confirmado (en aviso o descripción)</span></label>
           <label class="check-box"><input type="checkbox" id="finAllow2dT2" checked /> <span>Permitir 2D solo si ≤ 1.600 UF (T2), si no exigir 3D+</span></label>
           <label class="check-box"><input type="checkbox" id="finExcludeBlocks" checked /> <span>Evitar blocks / para remodelar</span></label>
-          <label class="check-box"><input type="checkbox" id="finParkingStrict" /> <span>Exigir estacionamiento confirmado en aviso</span></label>
         </div>
 
         <div class="modal-footer">
@@ -319,7 +305,7 @@
     </div>
   </div>
 
-  <!-- MODAL 3: ACTUALIZAR OFERTAS EN PORTALES (OCULTO DE LA PANTALLA PRINCIPAL) -->
+  <!-- MODAL 3: ACTUALIZAR OFERTAS (SOLO PC LOCAL) -->
   <div id="scrapeModal" class="modal hidden">
     <div class="modal-backdrop" data-close="scrapeModal"></div>
     <div class="modal-content modal-lg">
@@ -418,7 +404,7 @@
     </div>
   </div>
 
-  <!-- MODAL 4: DETALLE COMPLETO, GASTOS OP., HISTORIAL Y NOTAS -->
+  <!-- MODAL 4: DETALLE COMPLETO (AQUÍ VAN MAPS, WHATSAPP, PUNTAJE, GASTOS OP. Y NOTAS) -->
   <div id="detailModal" class="modal hidden">
     <div class="modal-backdrop" data-close="detailModal"></div>
     <div class="modal-content">
@@ -435,8 +421,8 @@
         <h4 class="sec-h">📝 Tus notas</h4>
         <textarea id="modalNotes" class="textarea" rows="3" placeholder="Ej. Revisado en Maps, edificio tranquilo, llamar corredor..."></textarea>
         <div class="modal-footer">
-          <a id="modalWhatsapp" href="#" target="_blank" rel="noopener" class="btn btn-wa btn-sm">📲 WA</a>
-          <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🗺️ Maps</a>
+          <a id="modalWhatsapp" href="#" target="_blank" rel="noopener" class="btn btn-wa btn-sm">📲 WhatsApp</a>
+          <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🗺️ Google Maps</a>
           <a id="modalLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Aviso ↗</a>
           <button id="btnSaveNotes" class="btn btn-primary btn-sm">Guardar notas</button>
         </div>
@@ -497,26 +483,7 @@
     </div>
   </div>
 
-  <!-- MODAL 8: HISTORIAL DE EJECUCIONES -->
-  <div id="runsModal" class="modal hidden">
-    <div class="modal-backdrop" data-close="runsModal"></div>
-    <div class="modal-content modal-lg">
-      <div class="modal-header">
-        <h3>🕒 Historial de Búsquedas</h3>
-        <button class="btn-icon" data-close="runsModal">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Fecha</th><th>Estado</th><th>Comunas</th><th>Total</th><th>Bajas</th></tr></thead>
-            <tbody id="runsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 9: RESPALDO BD -->
+  <!-- MODAL 8: RESPALDO BD -->
   <div id="backupModal" class="modal hidden">
     <div class="modal-backdrop" data-close="backupModal"></div>
     <div class="modal-content">

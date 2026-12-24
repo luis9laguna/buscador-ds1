@@ -27,6 +27,10 @@ html, body {
   line-height: 1.4;
   font-size: 14px;
 }
+html.modal-open, body.modal-open {
+  overflow: hidden !important;
+  touch-action: none;
+}
 
 code {
   background: rgba(59, 130, 246, 0.16);
@@ -48,37 +52,38 @@ code {
 .topbar-inner {
   max-width: 1420px;
   margin: 0 auto;
-  padding: 8px 14px;
+  padding: 8px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
 .brand-logo {
-  width: 28px; height: 28px; border-radius: 8px;
+  width: 26px; height: 26px; border-radius: 7px;
   background: linear-gradient(135deg, #2563eb, #10b981);
-  display: grid; place-items: center; font-size: 15px; flex-shrink: 0;
+  display: grid; place-items: center; font-size: 14px; flex-shrink: 0;
 }
-.brand-title { font-weight: 800; font-size: 0.95rem; white-space: nowrap; }
+.brand-title { font-weight: 800; font-size: 0.9rem; white-space: nowrap; }
 
 .uf-pill {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 4px;
   background: var(--bg-card); color: var(--text);
   border: 1px solid var(--border);
-  padding: 3px 8px; border-radius: 999px;
-  font-size: 0.74rem; cursor: pointer; white-space: nowrap;
+  padding: 2px 7px; border-radius: 999px;
+  font-size: 0.72rem; cursor: pointer; white-space: nowrap;
 }
 .uf-pill span { color: #60a5fa; font-weight: 700; }
-.sync-dot { font-size: 0.85rem; }
+.sync-dot { font-size: 0.82rem; }
 
-.topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.topbar-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; margin-left: auto; }
 .top-btn {
   background: var(--bg-card); color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 10px;
-  font-size: 0.8rem; font-weight: 600;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 8px; padding: 5px 9px;
+  font-size: 0.78rem; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
   white-space: nowrap;
 }
 .top-btn:hover { border-color: var(--primary); }
@@ -189,9 +194,24 @@ code {
 .card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card-badges {
   position: absolute; top: 7px; left: 7px; right: 7px;
-  display: flex; justify-content: space-between; align-items: flex-start; gap: 4px;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
 }
+.badge-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .badge-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.card-close-btn {
+  width: 28px; height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: grid; place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  backdrop-filter: blur(4px);
+}
+.card-close-btn:hover { background: #dc2626; border-color: #ef4444; }
 .badge {
   font-size: 0.64rem; font-weight: 700; padding: 2px 6px;
   border-radius: 5px; text-transform: uppercase;
@@ -372,21 +392,29 @@ code {
 .logs-box { margin: 8px 0 0; max-height: 120px; overflow-y: auto; font-family: Consolas, monospace; font-size: 0.72rem; color: #cbd5e1; white-space: pre-wrap; }
 
 /* MODALES */
-.modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 14px; }
-.modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.68); }
+.modal {
+  position: fixed; inset: 0; z-index: 70;
+  display: grid; place-items: center; padding: 14px;
+  overscroll-behavior: contain;
+}
+.modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.68); touch-action: none; }
 .modal-content {
   position: relative; z-index: 2; background: var(--bg-card); border: 1px solid var(--border);
   border-radius: 14px; width: 100%; max-width: 560px; max-height: 88vh;
   display: flex; flex-direction: column; overflow: hidden;
+  overscroll-behavior: contain;
 }
 .modal-lg { max-width: 820px; }
 .modal-xl { max-width: 1000px; }
 .modal-header {
   padding: 12px 15px; border-bottom: 1px solid var(--border);
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;
 }
 .modal-header h3 { margin: 0; font-size: 0.96rem; }
-.modal-body { padding: 13px 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; }
+.modal-body {
+  padding: 13px 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 11px;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+}
 .modal-footer { display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap; padding-top: 4px; }
 .sec-h { margin: 2px 0 0; font-size: 0.85rem; }
 .modal-finance { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 0.8rem; line-height: 1.5; }
@@ -431,18 +459,23 @@ code {
 
 /* AJUSTES MÓVIL */
 @media (max-width: 640px) {
-  .topbar-inner { padding: 7px 10px; }
-  .brand-title { font-size: 0.86rem; }
-  .uf-pill { font-size: 0.7rem; padding: 2px 7px; }
-  .top-btn { padding: 5px 8px; font-size: 0.76rem; }
+  .topbar-inner { padding: 6px 8px; gap: 4px; flex-wrap: nowrap; }
+  .brand-title { font-size: 0.82rem; }
+  .uf-pill { font-size: 0.67rem; padding: 2px 6px; }
+  .top-btn { padding: 5px 7px; font-size: 0.72rem; }
   .container { padding: 8px 10px 84px; gap: 8px; }
   .hide-xs { display: none; }
   .cards-grid { grid-template-columns: 1fr; gap: 10px; }
   .card-media { height: 145px; }
   .icon-btn { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; }
   .modal { padding: 0; align-items: end; }
-  .modal-content { max-height: 92vh; border-radius: 16px 16px 0 0; max-width: 100%; }
+  .modal-content { max-height: 90vh; border-radius: 16px 16px 0 0; max-width: 100%; }
   .cmp-table th { width: 110px; font-size: 0.74rem; }
   .toast { left: 10px; right: 10px; bottom: 12px; justify-content: space-between; }
   .compare-bar { width: calc(100vw - 20px); justify-content: space-between; }
+}
+@media (max-width: 375px) {
+  .brand-logo { display: none; }
+  .top-btn .btn-lbl { font-size: 0.69rem; }
+  .top-btn { padding: 5px 6px; gap: 3px; }
 }

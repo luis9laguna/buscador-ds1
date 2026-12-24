@@ -184,9 +184,9 @@ def enrich_properties(
             score += 4
             score_breakdown.append("+4 pts: 2 dormitorios")
 
-        if (p.get("parking") or 0) >= 1:
+        if (p.get("parking") or 0) >= 1 or fin.get("has_parking"):
             score += 18
-            score_breakdown.append(f"+18 pts: Estacionamiento confirmado ({p['parking']})")
+            score_breakdown.append(f"+18 pts: Estacionamiento confirmado ({p.get('parking') or 1})")
             highlights.append("Estacionamiento confirmado")
 
         # 2. Cercanía al Metro operativo o Próxima Línea 7 <= 800m (hasta 22 pts)

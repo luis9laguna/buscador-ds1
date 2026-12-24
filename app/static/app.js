@@ -22,6 +22,22 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+function syncBodyScrollLock() {
+  const anyOpen = Array.from(document.querySelectorAll(".modal")).some((m) => !m.classList.contains("hidden"));
+  document.documentElement.classList.toggle("modal-open", anyOpen);
+  document.body.classList.toggle("modal-open", anyOpen);
+}
+
+function openModal(id) {
+  $(id).classList.remove("hidden");
+  syncBodyScrollLock();
+}
+
+function closeModal(id) {
+  $(id).classList.add("hidden");
+  syncBodyScrollLock();
+}
+
 function fmtCLP(val) {
   if (val === null || val === undefined || isNaN(val)) return "—";
   const n = Math.round(Number(val));
@@ -88,7 +104,7 @@ function applyFinanceConfigToUI(cfg) {
   $("finL7MaxM").value = cfg.l7_max_distance_m ?? 800;
   $("finAllow2dT2").checked = cfg.allow_2d_under_t2 !== false;
   $("finExcludeBlocks").checked = cfg.exclude_blocks !== false;
-  $("finParkingStrict").checked = !!cfg.require_parking_strict;
+  $("finParkingStrict").checked = cfg.require_parking_strict !== false;
 }
 
 function readFinanceConfigFromUI() {
@@ -121,7 +137,7 @@ async function saveAndRecalculateFinance() {
   });
   if (resp.ok) {
     state.financeConfig = await resp.json();
-    $("financeModal").classList.add("hidden");
+    closeModal("financeModal");
     await loadProperties();
     showToast("✅ Plan DS1 recalculado");
   }
@@ -161,7 +177,7 @@ function addComuna(inputVal) {
 function renderFilterComunaChips() {
   const wrap = $("filterComunaChips");
   if (!wrap) return;
-  const excl = $("fExcludeGuetos").checked ? new Set(["estacion-central", "penalolen"]) : new Set();
+  const excl = new Set(["estacion-central", "penalolen"]);
   const visible = state.comunasInDb.filter((c) => !excl.has(c.slug));
 
   const allActive = state.filterComunas.length === 0;
@@ -197,7 +213,7 @@ function updateActiveFiltersBadge() {
   ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((id) => {
     if ($(id).value.trim()) count++;
   });
-  ["fParking", "fAuctions", "fFavs", "fDrops"].forEach((id) => {
+  ["fAuctions", "fFavs", "fDrops"].forEach((id) => {
     if ($(id).checked) count++;
   });
 
@@ -270,8 +286,7 @@ function buildFilterQuery() {
   if ($("fSearch").value.trim()) q.set("search_text", $("fSearch").value.trim());
   if ($("fMeetsPlan").checked) q.set("only_meets_plan", "true");
   if ($("fAuctions").checked) q.set("only_auctions", "true");
-  if ($("fExcludeGuetos").checked) q.set("exclude_comunas", "estacion-central,penalolen");
-  if ($("fParking").checked) q.set("require_parking", "true");
+  q.set("exclude_comunas", "estacion-central,penalolen");
   if ($("fFavs").checked) q.set("only_favorites", "true");
   if ($("fDrops").checked) q.set("only_price_drops", "true");
   return q.toString();
@@ -400,7 +415,7 @@ function openCompareModal() {
         ${row("Acciones", selected.map((p) => `<td><div style="display:flex;gap:5px;flex-wrap:wrap;"><a class="btn btn-wa btn-sm" href="${escHtml(buildWhatsappUrl(p))}" target="_blank" rel="noopener">📲</a><a class="btn btn-secondary btn-sm" href="${escHtml(p.finance?.google_maps_url || "#")}" target="_blank" rel="noopener">🗺️</a><a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">↗</a></div></td>`))}
       </tbody>
     </table>`;
-  $("compareModal").classList.remove("hidden");
+  openModal("compareModal");
 }
 
 /* ---------- TARJETAS COMPACTAS ---------- */
@@ -444,7 +459,7 @@ function renderCards(items) {
     if (p.bedrooms != null) specs.push(`<span class="spec-chip">${p.bedrooms}D</span>`);
     if (p.bathrooms != null) specs.push(`<span class="spec-chip">${p.bathrooms}B</span>`);
     if (surf) specs.push(`<span class="spec-chip">${surf} m²</span>`);
-    if (p.parking) specs.push(`<span class="spec-chip">🚗 ${p.parking}</span>`);
+    if (p.parking || f.has_parking) specs.push(`<span class="spec-chip">🚗 ${p.parking || 1}</span>`);
     if (f.metro_future_l7) {
       specs.push(`<span class="spec-chip metro-l7">🚆 ${escHtml(f.l7_station || "L7")} · ${f.l7_walk_min}m</span>`);
     } else if (f.metro_station && f.metro_walk_min) {
@@ -482,8 +497,11 @@ function renderCards(items) {
         <div class="card-media">
           <img src="${escHtml(p.image_url || placeholderImg)}" alt="" loading="lazy" onerror="this.src='${placeholderImg}'" />
           <div class="card-badges">
-            <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}</div>
-            <span class="score-pill ${scoreClass(p.opportunity_score)}">${p.opportunity_score}</span>
+            <div class="badge-stack">
+              <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}</div>
+              <span class="score-pill ${scoreClass(p.opportunity_score)}">${p.opportunity_score} pts</span>
+            </div>
+            <button type="button" class="card-close-btn" onclick="hideProperty(${p.id})" title="Tachar / descartar">✕</button>
           </div>
         </div>
         <div class="card-body">
@@ -501,10 +519,7 @@ function renderCards(items) {
           <div class="card-actions">
             <button class="icon-btn ${p.is_favorite ? "fav-active" : ""}" onclick="toggleFavorite(${p.id}, ${!p.is_favorite})" title="Favorito">${p.is_favorite ? "⭐" : "☆"}</button>
             <button class="icon-btn ${state.compareIds.includes(p.id) ? "cmp-active" : ""}" onclick="toggleCompare(${p.id})" title="Comparar (hasta 3)">⚖️</button>
-            <a class="icon-btn wa-btn" href="${escHtml(buildWhatsappUrl(p))}" target="_blank" rel="noopener" title="Enviar por WhatsApp">📲</a>
-            <a class="icon-btn" href="${escHtml(f.google_maps_url || "#")}" target="_blank" rel="noopener" title="Google Maps">🗺️</a>
-            <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Ver detalle, gastos op. y notas">ℹ️</button>
-            <button class="icon-btn" onclick="hideProperty(${p.id})" title="Tachar">✕</button>
+            <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Ver detalle, Maps, WhatsApp y notas">ℹ️ Info</button>
           </div>
           <a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver ↗</a>
         </div>
@@ -567,7 +582,7 @@ async function openHiddenModal() {
         <td><button class="btn btn-secondary btn-sm" onclick="restoreProperty(${p.id})">↩️ Reponer</button></td>
       </tr>`).join("")
     : `<tr><td colspan="5" class="muted">No tienes propiedades tachadas.</td></tr>`;
-  $("hiddenModal").classList.remove("hidden");
+  openModal("hiddenModal");
 }
 
 window.openDetailModal = async function (id) {
@@ -612,7 +627,7 @@ window.openDetailModal = async function (id) {
   $("modalHistory").innerHTML = hist.length
     ? hist.map((h, i) => `<div class="history-item"><span>${fmtDate(h.recorded_at)} ${i === 0 ? "(inicial)" : ""}</span><strong>${fmtUF(h.price_uf, 1)} · ${fmtCLP(h.price_clp)}</strong></div>`).join("")
     : `<p class="muted">Sin cambios de precio todavía.</p>`;
-  $("detailModal").classList.remove("hidden");
+  openModal("detailModal");
 };
 
 /* ---------- SCRAPER ---------- */
@@ -674,16 +689,7 @@ function openBenchModal() {
         .filter((b) => b.bedrooms !== -1)
         .map((b) => `<tr><td><strong>${escHtml(b.comuna_name)}</strong></td><td>${escHtml(b.property_type)}</td><td>${b.bedrooms}D</td><td><strong>${fmtCLP(b.median_rent_clp)}</strong></td><td>${b.sample_count}</td></tr>`).join("")
     : `<tr><td colspan="5" class="muted">Sin datos.</td></tr>`;
-  $("benchModal").classList.remove("hidden");
-}
-
-async function openRunsModal() {
-  const data = await (await fetch("/api/runs")).json();
-  const runs = data.runs || [];
-  $("runsTableBody").innerHTML = runs.length
-    ? runs.map((r) => `<tr><td>${fmtDate(r.started_at)}</td><td>${escHtml(r.status)}</td><td>${escHtml((r.params?.comunas || []).join(", "))}</td><td>${r.total_scraped}</td><td>${r.price_drops_count}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="muted">Sin ejecuciones registradas.</td></tr>`;
-  $("runsModal").classList.remove("hidden");
+  openModal("benchModal");
 }
 
 /* ---------- EVENTOS ---------- */
@@ -696,8 +702,8 @@ function wireEvents() {
   });
   document.addEventListener("click", () => closeMenu());
 
-  $("btnOpenFilters").addEventListener("click", () => $("filtersModal").classList.remove("hidden"));
-  $("btnOpenFinance").addEventListener("click", () => $("financeModal").classList.remove("hidden"));
+  $("btnOpenFilters").addEventListener("click", () => openModal("filtersModal"));
+  $("btnOpenFinance").addEventListener("click", () => openModal("financeModal"));
 
   $("menuFavs").addEventListener("click", () => {
     closeMenu();
@@ -706,9 +712,8 @@ function wireEvents() {
   });
   $("menuHidden").addEventListener("click", () => { closeMenu(); openHiddenModal(); });
   $("menuBenchmarks").addEventListener("click", () => { closeMenu(); openBenchModal(); });
-  $("menuRuns").addEventListener("click", () => { closeMenu(); openRunsModal(); });
-  $("menuBackup").addEventListener("click", () => { closeMenu(); $("backupModal").classList.remove("hidden"); });
-  $("menuScrape").addEventListener("click", () => { closeMenu(); $("scrapeModal").classList.remove("hidden"); });
+  $("menuBackup").addEventListener("click", () => { closeMenu(); openModal("backupModal"); });
+  $("menuScrape").addEventListener("click", () => { closeMenu(); openModal("scrapeModal"); });
   $("menuExport").addEventListener("click", () => { closeMenu(); window.location.href = `/api/export?${buildFilterQuery()}`; });
   $("btnLogout").addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -754,14 +759,13 @@ function wireEvents() {
   const filterIds = [
     "fOperation", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fSort",
     "fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch",
-    "fMeetsPlan", "fDedupe", "fAuctions", "fExcludeGuetos", "fParking", "fFavs", "fDrops",
+    "fMeetsPlan", "fDedupe", "fAuctions", "fFavs", "fDrops",
   ];
   let debounce = null;
   filterIds.forEach((id) => {
     const el = $(id);
     const ev = el.tagName === "INPUT" && el.type !== "checkbox" ? "input" : "change";
     el.addEventListener(ev, () => {
-      if (id === "fExcludeGuetos") renderFilterComunaChips();
       clearTimeout(debounce);
       debounce = setTimeout(loadProperties, ev === "input" ? 240 : 0);
     });
@@ -780,8 +784,7 @@ function wireEvents() {
     ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((i) => ($(i).value = ""));
     $("fMeetsPlan").checked = true;
     $("fDedupe").checked = true;
-    $("fExcludeGuetos").checked = true;
-    ["fAuctions", "fParking", "fFavs", "fDrops"].forEach((i) => ($(i).checked = false));
+    ["fAuctions", "fFavs", "fDrops"].forEach((i) => ($(i).checked = false));
     loadProperties();
   };
   $("btnResetFilters").addEventListener("click", resetAll);
@@ -808,7 +811,7 @@ function wireEvents() {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ notes: $("modalNotes").value }),
     });
-    $("detailModal").classList.add("hidden");
+    closeModal("detailModal");
     await loadProperties();
     showToast("📝 Nota guardada");
   });
@@ -821,13 +824,13 @@ function wireEvents() {
     fd.append("file", inp.files[0]);
     const resp = await fetch("/api/backup/upload", { method: "POST", body: fd });
     if (!resp.ok) return alert((await resp.json().catch(() => ({}))).detail || "Error al subir.");
-    $("backupModal").classList.add("hidden");
-    await Promise.all([loadMeta(), loadProfiles(), loadProperties()]);
+    closeModal("backupModal");
+    await Promise.all([loadMeta(), loadProperties()]);
     showToast("💾 Base actualizada");
   });
 
   document.querySelectorAll("[data-close]").forEach((el) => {
-    el.addEventListener("click", () => $(el.dataset.close).classList.add("hidden"));
+    el.addEventListener("click", () => closeModal(el.dataset.close));
   });
 }
 

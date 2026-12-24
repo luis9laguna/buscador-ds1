@@ -120,7 +120,7 @@ class FinanceConfigRequest(BaseModel):
     min_price_uf: float = 1400.0
     min_bedrooms_default: int = 3
     allow_2d_under_t2: bool = True
-    require_parking_strict: bool = False
+    require_parking_strict: bool = True
     exclude_blocks: bool = True
     maipu_require_metro: bool = False
     l7_max_distance_m: int = 800
