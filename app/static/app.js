@@ -677,7 +677,7 @@ function renderCards(items) {
     else if (p.condition === "proyecto") condBadge = `<span class="badge badge-proyecto">Nuevo -1%</span>`;
     const typeBadge = p.property_type === "casa" ? `<span class="badge badge-casa">Casa</span>` : "";
     const aucBadge = f.is_auction ? `<span class="badge badge-auction">🔨 ${escHtml(f.auction_type || "Remate")}</span>` : "";
-    const newBadge = p.is_new_listing ? `<span class="badge badge-new">🆕 Nuevo</span>` : "";
+    const newBadge = p.is_new_listing ? `<span class="badge badge-new">Reciente</span>` : "";
     const statusBadge = p.user_status && statusLabels[p.user_status]
       ? `<span class="badge badge-status st-${escHtml(p.user_status)}">${statusLabels[p.user_status]}</span>`
       : "";
@@ -732,7 +732,7 @@ function renderCards(items) {
           <div class="card-badges">
             <div class="badge-stack">
               <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}${newBadge}${statusBadge}</div>
-              <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">${p.opportunity_score} pts ⓘ</button>
+              <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">🏆 ${p.opportunity_score}</button>
             </div>
             <button type="button" class="card-close-btn" onclick="hideProperty(${p.id})" title="Tachar / descartar">✕</button>
           </div>
@@ -856,7 +856,10 @@ window.openDetailModal = async function (id) {
       : `Con GGCC ${f.ggcc_is_verified ? "verificados ✓" : "est."} (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`;
     const brokerTxt = f.is_direct_owner
       ? `<strong>$0 (Dueño directo ✓)</strong>`
-      : `<strong>${fmtCLP(f.broker_fee_clp)}</strong> <span class="muted">(2%+IVA)</span>`;
+      : p.condition === "proyecto"
+        ? `<strong>$0 (Inmobiliaria)</strong>`
+        : `<strong>${fmtCLP(f.broker_fee_clp)}</strong> <span class="muted">(2%+IVA)</span>`;
+    const opLbl = f.op_costs_note || `~${f.op_costs_uf || 30} UF`;
     $("modalFinanceDetail").innerHTML = `
       <div><strong>${escHtml(f.subsidy_label)}</strong> — ${escHtml(f.subsidy_formula || "")}</div>
       <div>Pie (${fmtUF(f.savings_uf, 0)}) + Subsidio (${fmtUF(f.subsidy_uf, 1)}) = <strong>${fmtUF(f.total_down_uf, 1)}</strong> · Crédito: <strong>${fmtUF(f.loan_uf, 1)}</strong> (${f.ltv_pct}%)</div>
@@ -865,8 +868,9 @@ window.openDetailModal = async function (id) {
       ${p.estimated_rent_clp ? `<div>Arriendo seguro zona: <strong>${fmtCLP(p.estimated_rent_clp)}/mes</strong> (${escHtml(p.estimated_rent_source || "")})</div>` : ""}
       <div class="cash-today-box">
         💵 <strong>Efectivo real necesario hoy:</strong><br>
-        • Extra líquido (Gastos op. ~30 UF ${fmtCLP(f.op_costs_clp)} + Corredora ${brokerTxt}): <strong>${fmtCLP(f.extra_cash_with_broker_clp)}</strong><br>
-        • Total con tu ahorro (${fmtUF(f.savings_uf, 0)} ≈ ${fmtCLP(f.savings_clp)}): <strong>${fmtCLP(f.total_cash_today_clp)}</strong>
+        • Extra líquido (Gastos op. ${escHtml(opLbl)}: ${fmtCLP(f.op_costs_clp)} + Corredora: ${brokerTxt}): <strong>${fmtCLP(f.extra_cash_with_broker_clp)}</strong><br>
+        • Total con tu ahorro (${fmtUF(f.savings_uf, 0)} ≈ ${fmtCLP(f.savings_clp)}): <strong>${fmtCLP(f.total_cash_today_clp)}</strong><br>
+        <span class="muted">En DS1 T2/T3 los gastos op. los paga el comprador (solo T1 / DS19 sin deuda tiene aporte estatal).</span>
       </div>
       <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);">
         💼 <strong>Renta líquida banco aprox. (4×):</strong> ${fmtCLP(f.min_income_clp)}/mes<br>

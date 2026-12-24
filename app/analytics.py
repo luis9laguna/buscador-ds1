@@ -403,13 +403,18 @@ def enrich_properties(
         p["price_change_pct"] = price_change_pct
 
         days_tracked = 0
+        is_after_initial_seed = False
         try:
             first_dt = datetime.fromisoformat(p["first_seen_at"])
+            if first_dt.tzinfo is None:
+                first_dt = first_dt.replace(tzinfo=timezone.utc)
             days_tracked = max(0, (now - first_dt).days)
+            # Excluir el lote inicial (23–24 dic 2026) para que "Reciente" marque solo ofertas de futuras actualizaciones
+            is_after_initial_seed = first_dt > datetime(2026, 12, 24, 23, 59, 59, tzinfo=timezone.utc)
         except Exception:
             pass
         p["days_tracked"] = days_tracked
-        p["is_new_listing"] = days_tracked <= 2
+        p["is_new_listing"] = is_after_initial_seed and days_tracked <= 3
         if price_change_uf is not None and price_change_uf < 0:
             p["is_negotiable"] = True
             p["negotiable_label"] = f"Bajó {abs(price_change_uf):.0f} UF"

@@ -445,10 +445,13 @@ def evaluate_property_finance(
     min_income_clp = round(div_total_clp * 4)
     is_direct_owner = bool(overrides.get("direct_owner"))
     savings_clp = round(savings_uf * uf_clp)
-    op_costs_uf = 30.0  # Tasación + estudio títulos + notaría + CBR (~25-35 UF)
+    # Usada (~30 UF: tasación, títulos, notaría, CBR y 0,8% timbres) vs Nueva DFL 2 (~22 UF: timbres 0,2% + rebaja CBR)
+    # Nota MINVU: DS1 Tramo 2 y 3 no tienen aporte estatal adicional para gastos operacionales (solo Tramo 1).
+    op_costs_uf = 22.0 if is_new else 30.0
+    op_costs_note = "Nueva DFL 2 ~22 UF" if is_new else "Usada ~30 UF"
     op_costs_clp = round(op_costs_uf * uf_clp)
-    broker_fee_uf = 0.0 if is_direct_owner else round(price_uf * 0.0238, 1)  # 2% + IVA ($0 dueño directo)
-    broker_fee_clp = 0 if is_direct_owner else round(broker_fee_uf * uf_clp)
+    broker_fee_uf = 0.0 if (is_direct_owner or is_new) else round(price_uf * 0.0238, 1)  # 2% + IVA ($0 dueño directo o inmobiliaria)
+    broker_fee_clp = 0 if (is_direct_owner or is_new) else round(broker_fee_uf * uf_clp)
     extra_cash_with_broker_clp = op_costs_clp + broker_fee_clp
     total_cash_today_clp = savings_clp + extra_cash_with_broker_clp
 
@@ -577,6 +580,7 @@ def evaluate_property_finance(
         "is_direct_owner": is_direct_owner,
         "savings_clp": savings_clp,
         "op_costs_uf": op_costs_uf,
+        "op_costs_note": op_costs_note,
         "op_costs_clp": op_costs_clp,
         "broker_fee_uf": broker_fee_uf,
         "broker_fee_clp": broker_fee_clp,
