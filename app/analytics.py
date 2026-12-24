@@ -165,19 +165,19 @@ def enrich_properties(
         p["days_tracked"] = days_tracked
 
         # Puntaje aditivo transparente (0-100) según prioridad exacta del usuario:
-        # 1) 3D + Estacionamiento (hasta 38 pts)
+        # 1) 3D + Estacionamiento (hasta 39 pts)
         # 2) Cercanía al Metro / Próxima L7 <= 800m (hasta 20 pts)
         # 3) Casa > Departamento (hasta 12 pts)
-        # 4) Comuna preferida: Conchalí (+12) > Quinta Normal (+8) > La Florida (+5)
-        # 5) Precio / Dividendo / UF/m² (hasta 18 pts)
+        # 4) Comuna preferida: Conchalí (+10) > Quinta Normal (+6) > La Florida (+3)
+        # 5) Precio / Dividendo / UF/m² (hasta 19 pts)
         score = 0.0
         score_breakdown: list[str] = []
         highlights: list[str] = []
 
-        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 38 pts)
+        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 39 pts)
         if beds is not None and int(beds) >= 3:
-            score += 22
-            score_breakdown.append(f"+22 pts: {beds} dormitorios")
+            score += 23
+            score_breakdown.append(f"+23 pts: {beds} dormitorios")
         elif beds == 2 and price_uf is not None and float(price_uf) <= cfg.t2_max_uf:
             score += 9
             score_breakdown.append("+9 pts: 2D económico (DS1 Tramo 2)")
@@ -216,26 +216,26 @@ def enrich_properties(
             score += 3
             score_breakdown.append("+3 pts: Departamento")
 
-        # 4. Comunas preferidas (Conchalí > Quinta Normal > La Florida > resto)
+        # 4. Comunas preferidas (Conchalí +10 > Quinta Normal +6 > La Florida +3)
         if c_slug == "conchali":
-            score += 12
-            score_breakdown.append("+12 pts: Comuna preferida (Conchalí)")
+            score += 10
+            score_breakdown.append("+10 pts: Comuna preferida (Conchalí)")
         elif c_slug == "quinta-normal":
-            score += 8
-            score_breakdown.append("+8 pts: Comuna preferida (Quinta Normal)")
+            score += 6
+            score_breakdown.append("+6 pts: Comuna preferida (Quinta Normal)")
         elif c_slug == "la-florida":
-            score += 5
-            score_breakdown.append("+5 pts: Comuna preferida (La Florida)")
+            score += 3
+            score_breakdown.append("+3 pts: Comuna preferida (La Florida)")
 
-        # 5. Precio / Dividendo / Valor relativo (hasta 18 pts)
+        # 5. Precio / Dividendo / Valor relativo (hasta 19 pts)
         if fin.get("applicable"):
             if fin.get("is_ideal_dividend"):
-                score += 12
-                score_breakdown.append(f"+12 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+                score += 13
+                score_breakdown.append(f"+13 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
                 highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
             elif fin.get("within_dividend_limit"):
-                score += 7
-                score_breakdown.append(f"+7 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+                score += 8
+                score_breakdown.append(f"+8 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
 
             if fin.get("subsidy_code") == "ds1_t2":
                 score += 3
