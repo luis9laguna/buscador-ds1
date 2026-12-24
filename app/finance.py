@@ -364,6 +364,14 @@ def evaluate_property_finance(
     ggcc_est = 0.0 if p_type == "casa" else cfg.est_ggcc_depto_clp
     total_monthly_clp = round(div_total_clp + ggcc_est)
 
+    # 4b. Renta líquida mínima bancaria (regla 4x dividendo = 25% carga) y gastos operacionales/corredora
+    min_income_clp = round(div_total_clp * 4)
+    op_costs_uf = 30.0  # Tasación + estudio títulos + notaría + CBR (~25-35 UF)
+    op_costs_clp = round(op_costs_uf * uf_clp)
+    broker_fee_uf = round(price_uf * 0.0238, 1)  # 2% + IVA (si hay corredora; $0 si dueño directo)
+    broker_fee_clp = round(broker_fee_uf * uf_clp)
+    extra_cash_with_broker_clp = op_costs_clp + broker_fee_clp
+
     # 5. Flujo mensual si se arrienda después del 1er año
     net_rent_cashflow_clp = (
         round(float(estimated_rent_clp) - div_total_clp) if estimated_rent_clp else None
@@ -486,6 +494,12 @@ def evaluate_property_finance(
         "is_ideal_dividend": is_ideal_div,
         "est_ggcc_clp": ggcc_est,
         "total_monthly_clp": total_monthly_clp,
+        "min_income_clp": min_income_clp,
+        "op_costs_uf": op_costs_uf,
+        "op_costs_clp": op_costs_clp,
+        "broker_fee_uf": broker_fee_uf,
+        "broker_fee_clp": broker_fee_clp,
+        "extra_cash_with_broker_clp": extra_cash_with_broker_clp,
         "net_rent_cashflow_clp": net_rent_cashflow_clp,
         "meets_plan": meets_plan,
         "plan_reasons_ok": plan_reasons_ok,

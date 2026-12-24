@@ -24,6 +24,7 @@
           <span class="uf-label">UF</span>
           <strong id="ufValue">Cargando...</strong>
         </div>
+        <span class="sync-pill hidden" id="gistSyncBadge" title="Tus favoritos, notas y tachadas se respaldan automáticamente en tu GitHub Gist privado">☁️ Sync OK</span>
         <button class="btn btn-secondary" id="btnHidden">🗑️ Tachadas (<span id="hiddenCount">0</span>)</button>
         <button class="btn btn-secondary" id="btnBenchmarks">📊 Arriendos</button>
         <button class="btn btn-secondary" id="btnRuns">🕒 Historial</button>
@@ -428,6 +429,7 @@
         <h4>📝 Tus notas personales</h4>
         <textarea id="modalNotes" class="textarea" rows="4" placeholder="Ej. Revisado en Google Maps, edificio de 4 pisos tranquilo, preguntar por estacionamiento..."></textarea>
         <div class="modal-footer">
+          <a id="modalWhatsapp" href="#" target="_blank" rel="noopener" class="btn btn-wa">📲 WhatsApp</a>
           <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary">🗺️ Google Maps</a>
           <a id="modalLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary">Abrir aviso ↗</a>
           <button id="btnSaveNotes" class="btn btn-primary">Guardar notas</button>
@@ -491,6 +493,29 @@
             <tbody id="runsTableBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA FLOTANTE DE COMPARADOR (2-3 FINALISTAS) -->
+  <div id="compareBar" class="compare-bar hidden">
+    <div id="compareBarInfo" class="compare-bar-info"></div>
+    <div class="compare-bar-actions">
+      <button class="btn btn-primary btn-sm" id="btnOpenCompare">⚖️ Comparar ahora</button>
+      <button class="btn btn-ghost btn-sm" id="btnClearCompare">Limpiar</button>
+    </div>
+  </div>
+
+  <!-- MODAL: COMPARADOR LADO A LADO -->
+  <div id="compareModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="compareModal"></div>
+    <div class="modal-content modal-xl">
+      <div class="modal-header">
+        <h3>⚖️ Comparador Lado a Lado (Finalistas DS1)</h3>
+        <button class="btn-icon" data-close="compareModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="compareTableWrap" class="table-wrap"></div>
       </div>
     </div>
   </div>

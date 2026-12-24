@@ -14,6 +14,7 @@ const state = {
   ufClp: 41614,
   financeConfig: null,
   items: [],
+  compareIds: [],
   pollTimer: null,
   activeModalPropId: null,
 };
@@ -202,6 +203,9 @@ async function loadMeta(refreshUf = false) {
   if (data.auth_enabled) {
     $("btnLogout").classList.remove("hidden");
   }
+  if (data.gist_sync && data.gist_sync.enabled) {
+    $("gistSyncBadge").classList.remove("hidden");
+  }
   if (!data.playwright_available) {
     $("chkPI").checked = false;
     $("chkPI").disabled = true;
@@ -269,6 +273,133 @@ function tramoClass(code) {
   if (code === "ds1_t3") return "tramo-t3";
   if (code === "ds1_t4") return "tramo-t4";
   return "tramo-none";
+}
+
+function buildWhatsappUrl(p) {
+  const f = p.finance || {};
+  const surf = p.surface_useful_m2 || p.surface_total_m2;
+  const lines = [
+    `🏠 *${p.title}*`,
+    `📍 ${p.comuna} · ${p.property_type === "casa" ? "Casa" : "Depto"} ${p.condition === "proyecto" ? "Nuevo" : "Usado"}`,
+    `💰 *${fmtUF(p.price_uf, 0)}* (${fmtCLP(p.price_clp)})`,
+  ];
+  const specParts = [];
+  if (p.bedrooms !== null && p.bedrooms !== undefined) specParts.push(`${p.bedrooms}D`);
+  if (p.bathrooms !== null && p.bathrooms !== undefined) specParts.push(`${p.bathrooms}B`);
+  if (surf) specParts.push(`${surf} m²`);
+  if (p.parking) specParts.push(`${p.parking} Estac.`);
+  if (specParts.length) lines.push(`📐 ${specParts.join(" · ")}`);
+
+  if (f.applicable) {
+    lines.push(
+      `🏦 ${f.subsidy_label} (Sub ${fmtUF(f.subsidy_uf, 0)} + Pie ${fmtUF(f.savings_uf, 0)}) → *Dividendo est. ${fmtCLP(f.dividend_clp)}/mes* (${f.interest_rate_pct}% a ${f.loan_years}a)`
+    );
+    lines.push(`💼 Renta líq. banco aprox. (4x): ${fmtCLP(f.min_income_clp)}`);
+  }
+  if (p.estimated_rent_clp) {
+    lines.push(`📊 Arriendo seguro zona: ${fmtCLP(p.estimated_rent_clp)}/mes`);
+  }
+  if (f.metro_future_l7) {
+    lines.push(`🚆 ${f.metro_future_l7}`);
+  } else if (f.metro_label) {
+    lines.push(`🚇 ${f.metro_label}`);
+  }
+  if (f.google_maps_url) lines.push(`🗺️ Maps: ${f.google_maps_url}`);
+  lines.push(`🔗 Aviso: ${p.url}`);
+  return `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+function updateCompareBar() {
+  const bar = $("compareBar");
+  const count = state.compareIds.length;
+  if (count === 0) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  $("compareBarInfo").innerHTML = `<strong>${count}/3</strong> propiedades seleccionadas para comparar${count < 2 ? " (elige al menos 2)" : ""}`;
+  $("btnOpenCompare").disabled = count < 2;
+}
+
+window.toggleCompare = function (id) {
+  if (state.compareIds.includes(id)) {
+    state.compareIds = state.compareIds.filter((x) => x !== id);
+  } else {
+    if (state.compareIds.length >= 3) {
+      alert("Puedes comparar hasta 3 propiedades a la vez. Quita una para agregar otra.");
+      return;
+    }
+    state.compareIds.push(id);
+  }
+  updateCompareBar();
+  renderCards(state.items);
+};
+
+function openCompareModal() {
+  const selected = state.compareIds.map((id) => state.items.find((x) => x.id === id)).filter(Boolean);
+  if (selected.length < 2) return;
+
+  const minVal = (arr) => {
+    const nums = arr.filter((v) => v !== null && v !== undefined && !isNaN(v));
+    return nums.length ? Math.min(...nums) : null;
+  };
+  const maxVal = (arr) => {
+    const nums = arr.filter((v) => v !== null && v !== undefined && !isNaN(v));
+    return nums.length ? Math.max(...nums) : null;
+  };
+
+  const bestDiv = minVal(selected.map((p) => p.finance?.dividend_clp));
+  const bestUfM2 = minVal(selected.map((p) => p.uf_per_m2));
+  const bestMetro = minVal(selected.map((p) => p.finance?.metro_effective_distance_m));
+  const bestCash = maxVal(selected.map((p) => p.finance?.net_rent_cashflow_clp));
+  const bestM2Dorm = maxVal(selected.map((p) => p.finance?.m2_per_bedroom));
+
+  const headers = selected
+    .map(
+      (p) => `
+      <td>
+        <div class="cmp-head-card">
+          ${p.image_url ? `<img src="${escHtml(p.image_url)}" alt="" />` : ""}
+          <strong><a href="${escHtml(p.url)}" target="_blank" rel="noopener" style="color:#f8fafc;text-decoration:none;">${escHtml(p.title)}</a></strong>
+          <span class="muted">📍 ${escHtml(p.comuna)} · ${p.property_type === "casa" ? "Casa" : "Depto"} ${escHtml(p.condition)}</span>
+        </div>
+      </td>`
+    )
+    .join("");
+
+  const row = (label, cells) => `<tr><th>${label}</th>${cells.join("")}</tr>`;
+
+  const html = `
+    <table class="cmp-table">
+      <thead><tr><th>Propiedad</th>${headers}</tr></thead>
+      <tbody>
+        ${row("Precio", selected.map((p) => `<td><strong>${fmtUF(p.price_uf, 0)}</strong><br><span class="muted">${fmtCLP(p.price_clp)}</span></td>`))}
+        ${row("Subsidio DS1", selected.map((p) => `<td><strong>${escHtml(p.finance?.subsidy_label || "—")}</strong><br>Sub: ${fmtUF(p.finance?.subsidy_uf, 0)} · Créd: ${fmtUF(p.finance?.loan_uf, 0)}</td>`))}
+        ${row("Dividendo mensual est.", selected.map((p) => {
+          const v = p.finance?.dividend_clp;
+          return `<td class="${v !== null && v === bestDiv ? "cmp-best" : ""}">${fmtCLP(v)}/mes<br><span class="muted">${p.finance?.interest_rate_pct ?? "—"}% a ${p.finance?.loan_years ?? 30}a</span></td>`;
+        }))}
+        ${row("Renta líq. banco (4x)", selected.map((p) => `<td><strong>${fmtCLP(p.finance?.min_income_clp)}</strong></td>`))}
+        ${row("Gastos op. + corredora", selected.map((p) => `<td>Op (~30 UF): ${fmtCLP(p.finance?.op_costs_clp)}<br><span class="muted">+Corredora (2%+IVA): ${fmtCLP(p.finance?.broker_fee_clp)}</span></td>`))}
+        ${row("Arriendo seguro / Flujo", selected.map((p) => {
+          const cf = p.finance?.net_rent_cashflow_clp;
+          return `<td class="${cf !== null && cf === bestCash ? "cmp-best" : ""}">${fmtCLP(p.estimated_rent_clp)}/mes<br>Flujo: ${cf !== null && cf !== undefined ? (cf >= 0 ? "+" : "") + fmtCLP(cf) : "—"}</td>`;
+        }))}
+        ${row("Precio / m²", selected.map((p) => `<td class="${p.uf_per_m2 && p.uf_per_m2 === bestUfM2 ? "cmp-best" : ""}">${p.uf_per_m2 ? p.uf_per_m2 + " UF/m²" : "—"}</td>`))}
+        ${row("Espacio (Dorm / m²)", selected.map((p) => {
+          const m2d = p.finance?.m2_per_bedroom;
+          return `<td class="${m2d && m2d === bestM2Dorm ? "cmp-best" : ""}">${p.bedrooms ?? "—"}D / ${p.bathrooms ?? "—"}B · ${p.surface_useful_m2 || p.surface_total_m2 || "—"} m²<br><span class="muted">${m2d ? m2d + " m²/dorm" : ""}</span></td>`;
+        }))}
+        ${row("Estacionamiento / Bodega", selected.map((p) => `<td>${p.parking ? `🚗 ${p.parking} confirmado` : "Sin confirmar"} ${p.storage ? "· 📦 Bodega" : ""}</td>`))}
+        ${row("Cercanía Metro / L7", selected.map((p) => {
+          const eff = p.finance?.metro_effective_distance_m;
+          return `<td class="${eff && eff === bestMetro ? "cmp-best" : ""}">${escHtml(p.finance?.metro_label || "Sin GPS")}${p.finance?.metro_future_l7 ? `<br><span style="color:#c4b5fd;">🚆 ${escHtml(p.finance.metro_future_l7)}</span>` : ""}</td>`;
+        }))}
+        ${row("Acciones rápidas", selected.map((p) => `<td><div style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-wa btn-sm" href="${escHtml(buildWhatsappUrl(p))}" target="_blank" rel="noopener">📲 WA</a><a class="btn btn-secondary btn-sm" href="${escHtml(p.finance?.google_maps_url || "#")}" target="_blank" rel="noopener">🗺️ Maps</a><a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Aviso ↗</a></div></td>`))}
+      </tbody>
+    </table>`;
+  $("compareTableWrap").innerHTML = html;
+  $("compareModal").classList.remove("hidden");
 }
 
 function renderCards(items) {
@@ -350,8 +481,8 @@ function renderCards(items) {
         }
         const ggccNote =
           p.property_type === "casa"
-            ? "Sin gastos comunes"
-            : `Con GGCC est. (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`;
+            ? `Sin gastos comunes · Renta banco 4x: ${fmtCLP(f.min_income_clp)}`
+            : `Con GGCC est.: ~${fmtCLP(f.total_monthly_clp)}/m · Renta banco 4x: ${fmtCLP(f.min_income_clp)}`;
 
         ds1Html = `
           <div class="ds1-box ${boxCls}">
@@ -439,11 +570,13 @@ function renderCards(items) {
               <button class="icon-btn ${p.is_favorite ? "fav-active" : ""}" onclick="toggleFavorite(${p.id}, ${p.is_favorite ? "false" : "true"})" title="Favorito">
                 ${p.is_favorite ? "⭐" : "☆"}
               </button>
+              <button class="icon-btn ${state.compareIds.includes(p.id) ? "cmp-active" : ""}" onclick="toggleCompare(${p.id})" title="Agregar al comparador lado a lado (hasta 3)">⚖️</button>
+              <a class="icon-btn wa-btn" href="${escHtml(buildWhatsappUrl(p))}" target="_blank" rel="noopener" title="Enviar resumen por WhatsApp">📲 WA</a>
               <a class="icon-btn" href="${escHtml(f.google_maps_url || "#")}" target="_blank" rel="noopener" title="Inspeccionar calle/edificio en Google Maps">🗺️ Maps</a>
-              <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Historial de precio y notas">📈 Notas</button>
-              <button class="icon-btn" onclick="hideProperty(${p.id})" title="Tachar / enviar a descartadas">✕ Tachar</button>
+              <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Gastos operacionales, historial y notas">📈</button>
+              <button class="icon-btn" onclick="hideProperty(${p.id})" title="Tachar / enviar a descartadas">✕</button>
             </div>
-            <a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver aviso ↗</a>
+            <a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver ↗</a>
           </div>
         </article>
       `;
@@ -510,6 +643,7 @@ window.openDetailModal = async function (id) {
   $("modalTitle").textContent = prop.title;
   $("modalLink").href = prop.url;
   $("modalMaps").href = f.google_maps_url || "#";
+  $("modalWhatsapp").href = buildWhatsappUrl(prop);
   $("modalNotes").value = prop.notes || "";
   $("modalMeta").innerHTML = `
     <p class="muted">
@@ -525,6 +659,11 @@ window.openDetailModal = async function (id) {
       <div>Ahorro: <strong>${fmtUF(f.savings_uf, 0)}</strong> + Subsidio: <strong>${fmtUF(f.subsidy_uf, 1)}</strong> = Pie total <strong>${fmtUF(f.total_down_uf, 1)}</strong></div>
       <div>Crédito a financiar: <strong>${fmtUF(f.loan_uf, 1)}</strong> (${f.ltv_pct}%) a <strong>${f.interest_rate_pct}%</strong> en <strong>${f.loan_years} años</strong></div>
       <div>Dividendo base: ${fmtCLP(f.dividend_base_clp)} · Dividendo estimado (con seguros): <strong>${fmtCLP(f.dividend_clp)}/mes</strong></div>
+      <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);">
+        💼 <strong>Renta líquida bancaria aprox. (4× dividendo):</strong> ${fmtCLP(f.min_income_clp)}/mes <span class="muted">(solo o complementando renta)</span><br>
+        🧾 <strong>Gastos operacionales est. (~30 UF):</strong> ${fmtCLP(f.op_costs_clp)} · <strong>Comisión corredora (2%+IVA):</strong> ${fmtCLP(f.broker_fee_clp)} <span class="muted">($0 si es dueño directo)</span><br>
+        💵 <strong>Efectivo extra aprox. (aparte del pie de ${fmtUF(f.savings_uf, 0)}):</strong> ${fmtCLP(f.op_costs_clp)} a ${fmtCLP(f.extra_cash_with_broker_clp)}
+      </div>
       ${prop.description_snippet ? `<p class="muted" style="margin-top:6px;"><em>Descripción:</em> ${escHtml(prop.description_snippet)}</p>` : ""}
     `;
   } else {
@@ -809,6 +948,12 @@ function wireEvents() {
     window.location.href = `/api/export?${buildFilterQuery()}`;
   });
   $("btnHidden").addEventListener("click", openHiddenModal);
+  $("btnOpenCompare").addEventListener("click", openCompareModal);
+  $("btnClearCompare").addEventListener("click", () => {
+    state.compareIds = [];
+    updateCompareBar();
+    renderCards(state.items);
+  });
   $("btnBenchmarks").addEventListener("click", openBenchModal);
   $("btnRuns").addEventListener("click", openRunsModal);
   $("btnBackup").addEventListener("click", () => $("backupModal").classList.remove("hidden"));

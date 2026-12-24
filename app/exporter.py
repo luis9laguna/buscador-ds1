@@ -19,6 +19,8 @@ COLUMNS = [
     ("Crédito (UF)", "finance.loan_uf"),
     ("Tasa (%)", "finance.interest_rate_pct"),
     ("Dividendo Est. (CLP)", "finance.dividend_clp"),
+    ("Renta Líq. 4x (CLP)", "finance.min_income_clp"),
+    ("Gastos Op. ~30UF (CLP)", "finance.op_costs_clp"),
     ("Flujo Arr−Div (CLP)", "finance.net_rent_cashflow_clp"),
     ("Portal", "portal"),
     ("Condición", "condition"),
