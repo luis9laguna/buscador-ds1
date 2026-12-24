@@ -45,10 +45,14 @@ class FinanceConfig:
     max_dividend_casa_clp: float = 470000.0
     est_ggcc_depto_clp: float = 75000.0
 
-    # Reglas de elegibilidad del plan
+    # Reglas de calidad y elegibilidad del plan
+    min_price_uf: float = 1400.0  # Bajo 1.400 UF suele haber mucha propiedad deteriorada o block
     min_bedrooms_default: int = 3
     allow_2d_under_t2: bool = True  # Permite 2D solo si entra en DS1 Tramo 2 (<= 1.600 UF)
     require_parking_strict: bool = False  # Si False, permite avisos sin dato y alerta revisar ficha
+    exclude_blocks: bool = True  # Excluir blocks / vivienda social / propiedades muy deterioradas
+    maipu_require_metro: bool = True  # En Maipú exige cercanía al Metro (<= 1,2 km)
+    max_metro_distance_m: int = 2500  # Evita sectores demasiado periféricos (> 2,5 km de L1-L6 y L7)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -205,6 +209,28 @@ def analyze_building_and_space(prop: dict[str, Any]) -> dict[str, Any]:
         else:
             space_label = f"Compacto ({m2_per_bed} m²/dorm)"
 
+    # Detector de block / vivienda social / propiedad muy deteriorada
+    is_block_or_fixer = False
+    block_reason = ""
+    if p_type != "casa":
+        if re.search(
+            r"\b(block|blocks|bloque\s+[a-z0-9]|vivienda\s+social|depto\s+social|departamento\s+social|"
+            r"para\s+remodelar\s+completo|para\s+reconstruir|deteriorad[oa])\b",
+            text,
+        ):
+            is_block_or_fixer = True
+            block_reason = "Posible block / vivienda social o para remodelar completo"
+        elif re.search(r"\b(para\s+remodelar|a\s+remodelar)\b", text):
+            is_block_or_fixer = True
+            block_reason = "Aviso indica 'para remodelar'"
+        elif re.search(r"\b(sin\s+ascensor)\b", text) and re.search(r"\bpiso\s*[456]\b", text):
+            is_block_or_fixer = True
+            block_reason = "Piso 4+ sin ascensor (posible block)"
+    else:
+        if re.search(r"\b(para\s+reconstruir|para\s+demoler|sitio\s+con\s+casa\s+deteriorada)\b", text):
+            is_block_or_fixer = True
+            block_reason = "Casa para reconstruir / demoler"
+
     # Heurística transparente de densidad (sin reemplazar inspección visual)
     density_flag = "neutral"
     density_label = "Revisar fachada en Maps"
@@ -212,13 +238,15 @@ def analyze_building_and_space(prop: dict[str, Any]) -> dict[str, Any]:
         density_flag = "low"
         density_label = "Casa (sin gastos comunes ni torre)"
     else:
-        # Pistas de piso alto / torre masiva
         high_floor = re.search(r"piso\s*(1[5-9]|2\d|3\d)", text)
         low_building = re.search(
-            r"(edificio\s+bajo|sin\s+ascensor|4\s+pisos|5\s+pisos|3\s+pisos|block|condominio\s+bajo|piso\s+[1-4]\b|edificio\s+antiguo)",
+            r"(edificio\s+bajo|4\s+pisos|5\s+pisos|3\s+pisos|condominio\s+bajo|piso\s+[1-3]\b|edificio\s+antiguo)",
             text,
         )
-        if high_floor or (comuna_slug in ("estacion-central", "independencia") and not low_building):
+        if is_block_or_fixer:
+            density_flag = "high_risk"
+            density_label = block_reason
+        elif high_floor or (comuna_slug in ("estacion-central", "independencia") and not low_building):
             density_flag = "high_risk"
             density_label = "Posible torre alta — revisar en Maps"
         elif low_building:
@@ -271,6 +299,8 @@ def analyze_building_and_space(prop: dict[str, Any]) -> dict[str, Any]:
         "is_auction": is_auction,
         "auction_type": auction_type,
         "auction_alert": auction_alert,
+        "is_block_or_fixer": is_block_or_fixer,
+        "block_reason": block_reason,
         **metro_info,
     }
 
@@ -346,6 +376,29 @@ def evaluate_property_finance(
     meets_bathrooms = True
     meets_parking = True
     meets_tramo = sub["code"] not in ("out_of_tramo",)
+    meets_min_price = price_uf >= cfg.min_price_uf
+    meets_quality = not (cfg.exclude_blocks and space_info.get("is_block_or_fixer"))
+    meets_location = True
+
+    if not meets_min_price:
+        plan_warnings.append(f"Bajo tu piso de {cfg.min_price_uf:.0f} UF (suele ser propiedad muy deteriorada)")
+
+    if not meets_quality:
+        plan_warnings.append(space_info.get("block_reason") or "Descartado por block / para remodelar")
+
+    # Reglas de ubicación: Maipú exige cerca del Metro (<= 1,2 km); resto evita periferia extrema (> max_metro_distance_m)
+    comuna_slug = (prop.get("comuna_slug") or "").lower()
+    eff_metro_m = space_info.get("metro_effective_distance_m")
+    eff_metro_cat = space_info.get("metro_category")
+    if cfg.maipu_require_metro and comuna_slug == "maipu":
+        if eff_metro_cat not in ("muy_cerca", "cerca"):
+            meets_location = False
+            plan_warnings.append("Maipú lejos del Metro (> 1,2 km): descartado por tu regla de Maipú cerca del Metro")
+    elif cfg.max_metro_distance_m > 0 and eff_metro_m is not None and eff_metro_m > cfg.max_metro_distance_m:
+        meets_location = False
+        plan_warnings.append(
+            f"Muy periférica ({eff_metro_m / 1000:.1f} km del Metro / L7, límite {cfg.max_metro_distance_m / 1000:.1f} km)"
+        )
 
     # Regla de dormitorios: 3D normal, pero permite 2D si entra en DS1 Tramo 2 (<= 1.600 UF)
     if beds is None:
@@ -400,7 +453,16 @@ def evaluate_property_finance(
     if space_info.get("is_auction"):
         plan_warnings.insert(0, space_info["auction_alert"])
 
-    meets_plan = meets_tramo and meets_bedrooms and meets_bathrooms and meets_parking and within_div_limit
+    meets_plan = (
+        meets_tramo
+        and meets_min_price
+        and meets_quality
+        and meets_location
+        and meets_bedrooms
+        and meets_bathrooms
+        and meets_parking
+        and within_div_limit
+    )
 
     return {
         "applicable": True,

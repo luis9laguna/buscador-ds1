@@ -119,8 +119,8 @@ code {
 
 .finance-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(120px, 1fr));
+  gap: 8px;
 }
 .finance-bottom {
   display: flex; justify-content: space-between; align-items: center;
@@ -272,10 +272,70 @@ code {
 
 .filters-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(145px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 10px;
+  align-items: end;
 }
-.range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.filters-grid .field { min-width: 0; }
+.filters-grid .input { min-width: 0; width: 100%; }
+.input-compact {
+  padding: 6px 7px;
+  font-size: 0.81rem;
+  min-width: 0;
+  width: 100%;
+}
+.range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 5px;
+}
+.multi-comuna-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.multi-comuna-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.multi-comuna-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.comuna-filter-pill {
+  background: var(--bg-card);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.comuna-filter-pill:hover { border-color: var(--primary); color: var(--text); }
+.comuna-filter-pill.active {
+  background: rgba(59, 130, 246, 0.24);
+  border-color: var(--primary);
+  color: #dbeafe;
+}
+.dedup-note {
+  font-size: 0.72rem;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px dashed rgba(59, 130, 246, 0.35);
+  border-radius: 6px;
+  padding: 3px 7px;
+}
 .filters-bottom {
   display: flex; justify-content: space-between; align-items: center;
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap; gap: 8px;

@@ -552,7 +552,13 @@ def list_properties(filters: dict[str, Any]) -> list[dict[str, Any]]:
         clauses.append("portal = ?")
         params.append(filters["portal"])
 
-    if filters.get("comuna_slug"):
+    if filters.get("comuna_slugs"):
+        slugs = [s.strip() for s in filters["comuna_slugs"] if s.strip()]
+        if slugs:
+            placeholders = ",".join("?" for _ in slugs)
+            clauses.append(f"comuna_slug IN ({placeholders})")
+            params.extend(slugs)
+    elif filters.get("comuna_slug"):
         clauses.append("comuna_slug = ?")
         params.append(filters["comuna_slug"])
 
@@ -716,9 +722,19 @@ def list_search_runs(limit: int = 20) -> list[dict[str, Any]]:
         return out
 
 
+def list_hidden_properties() -> list[dict[str, Any]]:
+    """Retorna todas las propiedades tachadas/descartadas por el usuario para poder reponerlas."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM properties WHERE is_hidden = 1 ORDER BY last_seen_at DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def get_db_stats() -> dict[str, Any]:
     with get_conn() as conn:
         total = conn.execute("SELECT COUNT(*) FROM properties WHERE is_hidden = 0").fetchone()[0]
+        hidden = conn.execute("SELECT COUNT(*) FROM properties WHERE is_hidden = 1").fetchone()[0]
         ventas = conn.execute("SELECT COUNT(*) FROM properties WHERE is_hidden = 0 AND operation = 'venta'").fetchone()[0]
         arriendos = conn.execute("SELECT COUNT(*) FROM properties WHERE is_hidden = 0 AND operation = 'arriendo'").fetchone()[0]
         favs = conn.execute("SELECT COUNT(*) FROM properties WHERE is_hidden = 0 AND is_favorite = 1").fetchone()[0]
@@ -731,6 +747,7 @@ def get_db_stats() -> dict[str, Any]:
         ).fetchall()
         return {
             "total": total,
+            "hidden": hidden,
             "ventas": ventas,
             "arriendos": arriendos,
             "favorites": favs,

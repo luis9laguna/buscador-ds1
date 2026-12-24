@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import statistics
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
 from app.finance import FinanceConfig, evaluate_property_finance
+from app.metro_santiago import haversine_m
 
 
 def enrich_properties(
@@ -277,6 +280,122 @@ def _build_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _extract_street_signature(prop: dict[str, Any]) -> str | None:
+    """Extrae firma normalizada 'calle numero' (ej. 'dorsal 1301') para detectar duplicados entre portales."""
+    raw = f"{prop.get('address') or ''} {prop.get('title') or ''}"
+    norm = unicodedata.normalize("NFKD", raw.lower())
+    norm = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    # Limpiar prefijos genéricos
+    norm = re.sub(r"\b(avenida|avda|av|calle|pasaje|pje|departamento|depto|casa|venta|en|de|la|el|los|las)\b", " ", norm)
+    m = re.search(r"([a-z]{3,}(?:\s+[a-z]{3,})?)\s+(\d{2,5})\b", norm)
+    if not m:
+        return None
+    street = re.sub(r"\s+", " ", m.group(1)).strip()
+    num = m.group(2)
+    return f"{street} {num}"
+
+
+def _richness_score(prop: dict[str, Any]) -> tuple[int, float]:
+    """Puntúa qué aviso de un grupo duplicado es más completo y atractivo para mostrar."""
+    score = 0
+    if prop.get("is_favorite"):
+        score += 1000
+    if prop.get("notes"):
+        score += 500
+    if prop.get("latitude") is not None and prop.get("longitude") is not None:
+        score += 25
+    if len(prop.get("description_snippet") or "") > 40:
+        score += 20
+    if prop.get("surface_useful_m2") or prop.get("surface_total_m2"):
+        score += 15
+    if prop.get("parking") is not None:
+        score += 15
+    if prop.get("image_url"):
+        score += 10
+    if prop.get("bathrooms") is not None:
+        score += 5
+    # En empate, preferir el de menor precio UF (más atractivo)
+    neg_price = -(float(prop["price_uf"]) if prop.get("price_uf") else 999999.0)
+    return (score, neg_price)
+
+
+def deduplicate_properties(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Agrupa propiedades duplicadas (ej. mismo depto en Portal Inmobiliario y TOCTOC, o varias corredoras)
+    por dirección normalizada o cercanía GPS (<55 m) + mismas características, dejando la ficha más completa/atractiva.
+    """
+    if len(items) <= 1:
+        return items
+
+    # Precalcular firmas
+    enriched_meta = [
+        {
+            "item": p,
+            "street": _extract_street_signature(p),
+            "lat": p.get("latitude"),
+            "lng": p.get("longitude"),
+            "surf": p.get("surface_useful_m2") or p.get("surface_total_m2"),
+            "price": float(p["price_uf"]) if p.get("price_uf") else None,
+            "bucket": (p.get("comuna_slug") or "", p.get("operation") or "", p.get("property_type") or "", p.get("bedrooms")),
+        }
+        for p in items
+    ]
+
+    # Agrupar por bucket (comuna, operación, tipo, dormitorios) para velocidad O(n)
+    buckets: dict[tuple, list[dict[str, Any]]] = {}
+    for entry in enriched_meta:
+        buckets.setdefault(entry["bucket"], []).append(entry)
+
+    result: list[dict[str, Any]] = []
+    for entries in buckets.values():
+        # Ordenar por riqueza descendente para que el mejor candidato lidere cada cluster
+        entries.sort(key=lambda e: _richness_score(e["item"]), reverse=True)
+        clusters: list[list[dict[str, Any]]] = []
+
+        for e in entries:
+            matched_cluster = None
+            for cl in clusters:
+                rep = cl[0]
+                # Verificar precio compatible (±10%)
+                p1, p2 = rep["price"], e["price"]
+                if p1 and p2:
+                    if abs(p1 - p2) / max(p1, p2) > 0.10:
+                        continue
+                # Match 1: misma calle y número
+                same_street = bool(rep["street"] and e["street"] and rep["street"] == e["street"])
+                # Match 2: GPS muy cercano (< 55 m) y superficie similar (±4 m²)
+                same_gps = False
+                if not same_street and rep["lat"] is not None and e["lat"] is not None:
+                    d_m = haversine_m(float(rep["lat"]), float(rep["lng"]), float(e["lat"]), float(e["lng"]))
+                    if d_m <= 55:
+                        s1, s2 = rep["surf"], e["surf"]
+                        if (s1 is None or s2 is None or abs(float(s1) - float(s2)) <= 4.0) and (
+                            not (p1 and p2) or abs(p1 - p2) / max(p1, p2) <= 0.06
+                        ):
+                            same_gps = True
+                if same_street or same_gps:
+                    matched_cluster = cl
+                    break
+            if matched_cluster is not None:
+                matched_cluster.append(e)
+            else:
+                clusters.append([e])
+
+        for cl in clusters:
+            best = dict(cl[0]["item"])
+            best["duplicate_count"] = len(cl)
+            if len(cl) > 1:
+                portals = sorted({c["item"]["portal"] for c in cl})
+                best["duplicate_note"] = (
+                    f"Fusionado ({len(cl)} avisos en {' + '.join(p.upper() for p in portals)}; se muestra el más completo)"
+                )
+            else:
+                best["duplicate_note"] = ""
+            result.append(best)
+
+    return result
+
+
 def apply_post_filters(
     items: list[dict[str, Any]],
     only_meets_plan: bool = False,
@@ -285,6 +404,7 @@ def apply_post_filters(
     subsidy_tramo: str = "",
     max_dividend_clp: float | None = None,
     exclude_comunas: list[str] | None = None,
+    deduplicate: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     out = items
     if only_meets_plan:
@@ -315,6 +435,8 @@ def apply_post_filters(
     if exclude_comunas:
         excl = {c.strip().lower() for c in exclude_comunas if c.strip()}
         out = [p for p in out if (p.get("comuna_slug") or "").lower() not in excl]
+    if deduplicate:
+        out = deduplicate_properties(out)
     return out, _build_summary(out)
 
 

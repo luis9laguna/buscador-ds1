@@ -24,6 +24,7 @@
           <span class="uf-label">UF</span>
           <strong id="ufValue">Cargando...</strong>
         </div>
+        <button class="btn btn-secondary" id="btnHidden">🗑️ Tachadas (<span id="hiddenCount">0</span>)</button>
         <button class="btn btn-secondary" id="btnBenchmarks">📊 Arriendos</button>
         <button class="btn btn-secondary" id="btnRuns">🕒 Historial</button>
         <button class="btn btn-secondary" id="btnBackup">💾 Respaldo BD</button>
@@ -99,13 +100,23 @@
             <label>Tope dividendo Casa ($)</label>
             <input type="number" id="finMaxDivCasa" class="input" value="470000" step="10000" />
           </div>
+          <div class="field">
+            <label>Precio mín. calidad (UF)</label>
+            <input type="number" id="finMinPriceUf" class="input" value="1400" step="50" />
+          </div>
+          <div class="field">
+            <label>Dist. máx. Metro/L7 (m)</label>
+            <input type="number" id="finMaxMetroM" class="input" value="2500" step="100" />
+          </div>
         </div>
 
         <div class="finance-bottom">
           <div class="checks-row">
-            <label class="check"><input type="checkbox" id="finAllow2dT2" checked /> Permitir 2D solo si entra en DS1 Tramo 2 (≤ 1.600 UF), si no exigir 3D+</label>
-            <label class="check"><input type="checkbox" id="finInsurance" checked /> Incluir seguros aprox. (+5,5%) en dividendo</label>
-            <label class="check"><input type="checkbox" id="finParkingStrict" /> Exigir estacionamiento confirmado en tarjeta</label>
+            <label class="check"><input type="checkbox" id="finAllow2dT2" checked /> Permitir 2D solo si ≤ 1.600 UF (T2), si no 3D+</label>
+            <label class="check"><input type="checkbox" id="finExcludeBlocks" checked /> Evitar blocks / para remodelar</label>
+            <label class="check"><input type="checkbox" id="finMaipuMetro" checked /> Maipú solo cerca del Metro (≤ 1,2 km)</label>
+            <label class="check"><input type="checkbox" id="finInsurance" checked /> Incluir seguros (+5,5%)</label>
+            <label class="check"><input type="checkbox" id="finParkingStrict" /> Exigir estac. en tarjeta</label>
           </div>
           <button class="btn btn-primary btn-sm" id="btnApplyFinance">Recalcular todo</button>
         </div>
@@ -151,7 +162,6 @@
                 <button type="button" class="chip-btn" data-comuna="santiago">Santiago</button>
                 <button type="button" class="chip-btn" data-comuna="la-florida">La Florida</button>
                 <button type="button" class="chip-btn" data-comuna="macul">Macul</button>
-                <button type="button" class="chip-btn" data-comuna="penalolen">Peñalolén</button>
                 <button type="button" class="chip-btn" data-comuna="nunoa">Ñuñoa</button>
                 <button type="button" class="chip-btn" data-comuna="la-reina">La Reina</button>
                 <button type="button" class="chip-btn" data-comuna="san-miguel">San Miguel</button>
@@ -271,15 +281,22 @@
       <div class="smart-plan-bar">
         <label class="plan-toggle">
           <input type="checkbox" id="fMeetsPlan" checked />
-          <span>🎯 <strong>Solo las que cumplen Mi Plan DS1</strong> (3D+ o 2D si ≤1.600 UF · Dividendo ≤$400k depto / ≤$470k casa)</span>
+          <span>🎯 <strong>Solo Mi Plan DS1</strong> (≥1.400 UF · sin blocks · Maipú cerca Metro · 3D+ o 2D ≤1.600 UF · Div. ≤$400k/$470k)</span>
         </label>
         <div class="checks-row">
-          <label class="check"><input type="checkbox" id="fExcludeGuetos" checked /> Excluir Estación Central</label>
-          <label class="check"><input type="checkbox" id="fAuctions" /> 🔨 Solo Alertas Remate / Liquidación</label>
-          <label class="check"><input type="checkbox" id="fParking" /> 🚗 Estac. confirmado</label>
+          <label class="check"><input type="checkbox" id="fExcludeGuetos" checked /> Excluir Est. Central y Peñalolén</label>
+          <label class="check"><input type="checkbox" id="fDedupe" checked /> 🔗 Sin repetidos (PI + TOCTOC)</label>
+          <label class="check"><input type="checkbox" id="fAuctions" /> 🔨 Remates</label>
+          <label class="check"><input type="checkbox" id="fParking" /> 🚗 Estac.</label>
           <label class="check"><input type="checkbox" id="fFavs" /> ⭐ Favoritos</label>
-          <label class="check"><input type="checkbox" id="fDrops" /> 📉 Bajas precio</label>
+          <label class="check"><input type="checkbox" id="fDrops" /> 📉 Bajas</label>
         </div>
+      </div>
+
+      <!-- SELECTOR MULTI-COMUNA -->
+      <div class="multi-comuna-bar">
+        <span class="multi-comuna-label">📍 Filtrar comunas (puedes elegir varias):</span>
+        <div id="filterComunaChips" class="multi-comuna-chips"></div>
       </div>
 
       <div class="filters-grid">
@@ -289,12 +306,6 @@
             <option value="venta" selected>Compra (Venta)</option>
             <option value="arriendo">Arriendo</option>
             <option value="todas">Todas</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Comuna</label>
-          <select id="fComuna" class="input">
-            <option value="">Todas las guardadas</option>
           </select>
         </div>
         <div class="field">
@@ -348,27 +359,27 @@
             <option value="price_drop">📉 Mayor Baja de Precio</option>
           </select>
         </div>
-        <div class="field">
+        <div class="field field-compact">
           <label>Precio UF (Mín - Máx)</label>
           <div class="range-row">
-            <input type="number" id="fMinUf" class="input" placeholder="Mín" />
-            <input type="number" id="fMaxUf" class="input" placeholder="Máx" />
+            <input type="number" id="fMinUf" class="input input-compact" placeholder="1400" />
+            <input type="number" id="fMaxUf" class="input input-compact" placeholder="2600" />
           </div>
         </div>
-        <div class="field">
+        <div class="field field-compact">
           <label>Dividendo máx. ($ CLP)</label>
-          <input type="number" id="fMaxDiv" class="input" placeholder="Ej. 350000" step="10000" />
+          <input type="number" id="fMaxDiv" class="input input-compact" placeholder="Ej. 350000" step="10000" />
         </div>
-        <div class="field">
+        <div class="field field-compact">
           <label>Dorm. / Baños mín.</label>
           <div class="range-row">
-            <input type="number" id="fMinBeds" class="input" min="0" max="10" placeholder="Dorm" />
-            <input type="number" id="fMinBaths" class="input" min="0" max="10" placeholder="Baños" />
+            <input type="number" id="fMinBeds" class="input input-compact" min="0" max="10" placeholder="Dorm" />
+            <input type="number" id="fMinBaths" class="input input-compact" min="0" max="10" placeholder="Baño" />
           </div>
         </div>
-        <div class="field">
+        <div class="field field-compact">
           <label>m² mínimos</label>
-          <input type="number" id="fMinSurface" class="input" min="0" placeholder="Ej. 55" />
+          <input type="number" id="fMinSurface" class="input input-compact" min="0" placeholder="Ej. 55" />
         </div>
         <div class="field">
           <label>Portal</label>
@@ -478,6 +489,35 @@
               </tr>
             </thead>
             <tbody id="runsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROPIEDADES TACHADAS / DESCARTADAS -->
+  <div id="hiddenModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="hiddenModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>🗑️ Propiedades Tachadas / Descartadas</h3>
+        <button class="btn-icon" data-close="hiddenModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Las propiedades que tachas se ocultan de la búsqueda principal, pero quedan guardadas aquí por si te equivocaste y quieres reponerlas.</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Comuna</th>
+                <th>Tipo</th>
+                <th>Precio UF</th>
+                <th>Dorm.</th>
+                <th>Título</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody id="hiddenTableBody"></tbody>
           </table>
         </div>
       </div>

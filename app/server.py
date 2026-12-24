@@ -63,7 +63,7 @@ class ScrapeRequest(BaseModel):
         default_factory=lambda: [
             "conchali", "quinta-normal", "recoleta", "independencia", "renca",
             "quilicura", "maipu", "santiago", "la-florida", "macul",
-            "penalolen", "nunoa", "la-reina",
+            "nunoa", "la-reina",
         ]
     )
     operation: str = "venta"
@@ -110,9 +110,13 @@ class FinanceConfigRequest(BaseModel):
     ideal_dividend_depto_clp: float = 350000.0
     max_dividend_casa_clp: float = 470000.0
     est_ggcc_depto_clp: float = 75000.0
+    min_price_uf: float = 1400.0
     min_bedrooms_default: int = 3
     allow_2d_under_t2: bool = True
     require_parking_strict: bool = False
+    exclude_blocks: bool = True
+    maipu_require_metro: bool = True
+    max_metro_distance_m: int = 2500
 
 
 @app.get("/healthz")
@@ -207,6 +211,11 @@ async def api_backup_upload(file: UploadFile = File(...)) -> dict[str, Any]:
     return {"ok": True, "stats": stats}
 
 
+@app.get("/api/properties/hidden")
+def api_list_hidden_properties() -> dict[str, Any]:
+    return {"items": database.list_hidden_properties()}
+
+
 @app.get("/api/properties")
 def api_list_properties(
     operation: str = "venta",
@@ -214,6 +223,7 @@ def api_list_properties(
     property_type: str = "todos",
     portal: str = "todos",
     comuna_slug: str = "",
+    comuna_slugs: str = "",
     only_favorites: bool = False,
     only_price_drops: bool = False,
     only_meets_plan: bool = False,
@@ -222,6 +232,7 @@ def api_list_properties(
     subsidy_tramo: str = "todos",
     max_dividend_clp: float | None = None,
     exclude_comunas: str = "",
+    deduplicate: bool = True,
     min_price_uf: float | None = None,
     max_price_uf: float | None = None,
     min_bedrooms: int | None = None,
@@ -231,12 +242,14 @@ def api_list_properties(
     search_text: str = "",
     sort_by: str = "score_desc",
 ) -> dict[str, Any]:
+    slug_list = [s.strip() for s in comuna_slugs.split(",") if s.strip()] if comuna_slugs else []
     filters = {
         "operation": operation,
         "condition": condition,
         "property_type": property_type,
         "portal": portal,
         "comuna_slug": comuna_slug,
+        "comuna_slugs": slug_list,
         "only_favorites": only_favorites,
         "only_price_drops": only_price_drops,
         "min_price_uf": min_price_uf,
@@ -262,6 +275,7 @@ def api_list_properties(
         subsidy_tramo=subsidy_tramo,
         max_dividend_clp=max_dividend_clp,
         exclude_comunas=excl_list,
+        deduplicate=deduplicate,
     )
     ordered = analytics.sort_properties(filtered, sort_by)
     return {
@@ -298,6 +312,7 @@ def api_export_excel(
     property_type: str = "todos",
     portal: str = "todos",
     comuna_slug: str = "",
+    comuna_slugs: str = "",
     only_favorites: bool = False,
     only_price_drops: bool = False,
     only_meets_plan: bool = False,
@@ -306,6 +321,7 @@ def api_export_excel(
     subsidy_tramo: str = "todos",
     max_dividend_clp: float | None = None,
     exclude_comunas: str = "",
+    deduplicate: bool = True,
     min_price_uf: float | None = None,
     max_price_uf: float | None = None,
     min_bedrooms: int | None = None,
@@ -321,6 +337,7 @@ def api_export_excel(
         property_type=property_type,
         portal=portal,
         comuna_slug=comuna_slug,
+        comuna_slugs=comuna_slugs,
         only_favorites=only_favorites,
         only_price_drops=only_price_drops,
         only_meets_plan=only_meets_plan,
@@ -329,6 +346,7 @@ def api_export_excel(
         subsidy_tramo=subsidy_tramo,
         max_dividend_clp=max_dividend_clp,
         exclude_comunas=exclude_comunas,
+        deduplicate=deduplicate,
         min_price_uf=min_price_uf,
         max_price_uf=max_price_uf,
         min_bedrooms=min_bedrooms,

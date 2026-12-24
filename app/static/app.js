@@ -2,10 +2,12 @@
 
 const state = {
   comunasCatalog: [],
+  comunasInDb: [],
+  filterComunas: [], // multi-select de comunas visibles ([] = todas)
   selectedComunas: [
     "conchali", "quinta-normal", "recoleta", "independencia", "renca",
     "quilicura", "maipu", "santiago", "la-florida", "macul",
-    "penalolen", "nunoa", "la-reina",
+    "nunoa", "la-reina",
   ],
   profiles: [],
   benchmarks: [],
@@ -62,7 +64,11 @@ function applyFinanceConfigToUI(cfg) {
   $("finMaxDivDepto").value = cfg.max_dividend_depto_clp ?? 400000;
   $("finIdealDivDepto").value = cfg.ideal_dividend_depto_clp ?? 350000;
   $("finMaxDivCasa").value = cfg.max_dividend_casa_clp ?? 470000;
+  $("finMinPriceUf").value = cfg.min_price_uf ?? 1400;
+  $("finMaxMetroM").value = cfg.max_metro_distance_m ?? 2500;
   $("finAllow2dT2").checked = cfg.allow_2d_under_t2 !== false;
+  $("finExcludeBlocks").checked = cfg.exclude_blocks !== false;
+  $("finMaipuMetro").checked = cfg.maipu_require_metro !== false;
   $("finInsurance").checked = cfg.include_insurance !== false;
   $("finParkingStrict").checked = !!cfg.require_parking_strict;
 }
@@ -79,7 +85,11 @@ function readFinanceConfigFromUI() {
     max_dividend_depto_clp: Number($("finMaxDivDepto").value) || 400000,
     ideal_dividend_depto_clp: Number($("finIdealDivDepto").value) || 350000,
     max_dividend_casa_clp: Number($("finMaxDivCasa").value) || 470000,
+    min_price_uf: Number($("finMinPriceUf").value) || 1400,
+    max_metro_distance_m: Number($("finMaxMetroM").value) || 2500,
     allow_2d_under_t2: $("finAllow2dT2").checked,
+    exclude_blocks: $("finExcludeBlocks").checked,
+    maipu_require_metro: $("finMaipuMetro").checked,
     include_insurance: $("finInsurance").checked,
     require_parking_strict: $("finParkingStrict").checked,
   };
@@ -130,6 +140,39 @@ function addComuna(inputVal) {
   }
 }
 
+/* ---------- MULTI-COMUNA FILTER CHIPS ---------- */
+function renderFilterComunaChips() {
+  const wrap = $("filterComunaChips");
+  if (!wrap) return;
+  const excl = $("fExcludeGuetos").checked ? new Set(["estacion-central", "penalolen"]) : new Set();
+  const visible = state.comunasInDb.filter((c) => !excl.has(c.slug));
+
+  const allActive = state.filterComunas.length === 0;
+  let html = `<button type="button" class="comuna-filter-pill ${allActive ? "active" : ""}" data-slug="">Todas (${visible.length})</button>`;
+  html += visible
+    .map((c) => {
+      const act = state.filterComunas.includes(c.slug);
+      return `<button type="button" class="comuna-filter-pill ${act ? "active" : ""}" data-slug="${escHtml(c.slug)}">${escHtml(c.name)}</button>`;
+    })
+    .join("");
+  wrap.innerHTML = html;
+
+  wrap.querySelectorAll(".comuna-filter-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const slug = btn.dataset.slug;
+      if (!slug) {
+        state.filterComunas = [];
+      } else if (state.filterComunas.includes(slug)) {
+        state.filterComunas = state.filterComunas.filter((s) => s !== slug);
+      } else {
+        state.filterComunas.push(slug);
+      }
+      renderFilterComunaChips();
+      loadProperties();
+    });
+  });
+}
+
 /* ---------- API CALLS ---------- */
 async function loadMeta(refreshUf = false) {
   const resp = await fetch(`/api/meta?refresh_uf=${refreshUf ? "true" : "false"}`);
@@ -145,17 +188,13 @@ async function loadMeta(refreshUf = false) {
   const dl = $("comunasDatalist");
   dl.innerHTML = state.comunasCatalog.map((c) => `<option value="${escHtml(c.name)}"></option>`).join("");
 
-  const fComuna = $("fComuna");
-  const prev = fComuna.value;
-  const inDb = (data.stats && data.stats.comunas_in_db) || [];
-  fComuna.innerHTML =
-    `<option value="">Todas las guardadas (${inDb.length})</option>` +
-    inDb.map((c) => `<option value="${escHtml(c.slug)}">${escHtml(c.name)}</option>`).join("");
-  if (prev) fComuna.value = prev;
-
   const st = data.stats || {};
+  state.comunasInDb = st.comunas_in_db || [];
+  $("hiddenCount").textContent = st.hidden || 0;
+  renderFilterComunaChips();
+
   $("dbStatsInline").textContent =
-    `Base local: ${st.ventas || 0} ventas · ${st.arriendos || 0} arriendos · ${st.favorites || 0} favoritos · ${st.rent_benchmarks || 0} refs. arriendo`;
+    `Base local: ${st.ventas || 0} ventas · ${st.arriendos || 0} arriendos · ${st.favorites || 0} favoritos · ${st.hidden || 0} tachadas`;
 
   renderSelectedComunas();
 
@@ -182,7 +221,8 @@ function buildFilterQuery() {
   q.set("sort_by", $("fSort").value);
   q.set("metro_proximity", $("fMetro").value);
   q.set("subsidy_tramo", $("fTramo").value);
-  if ($("fComuna").value) q.set("comuna_slug", $("fComuna").value);
+  q.set("deduplicate", $("fDedupe").checked ? "true" : "false");
+  if (state.filterComunas.length) q.set("comuna_slugs", state.filterComunas.join(","));
   if ($("fMinUf").value) q.set("min_price_uf", $("fMinUf").value);
   if ($("fMaxUf").value) q.set("max_price_uf", $("fMaxUf").value);
   if ($("fMaxDiv").value) q.set("max_dividend_clp", $("fMaxDiv").value);
@@ -192,7 +232,7 @@ function buildFilterQuery() {
   if ($("fSearch").value.trim()) q.set("search_text", $("fSearch").value.trim());
   if ($("fMeetsPlan").checked) q.set("only_meets_plan", "true");
   if ($("fAuctions").checked) q.set("only_auctions", "true");
-  if ($("fExcludeGuetos").checked) q.set("exclude_comunas", "estacion-central");
+  if ($("fExcludeGuetos").checked) q.set("exclude_comunas", "estacion-central,penalolen");
   if ($("fParking").checked) q.set("require_parking", "true");
   if ($("fFavs").checked) q.set("only_favorites", "true");
   if ($("fDrops").checked) q.set("only_price_drops", "true");
@@ -343,6 +383,7 @@ function renderCards(items) {
       );
 
       const noteHtml = p.notes ? `<div class="note-preview">📝 ${escHtml(p.notes)}</div>` : "";
+      const dedupHtml = p.duplicate_note ? `<div class="dedup-note">🔗 ${escHtml(p.duplicate_note)}</div>` : "";
       const mainPrice =
         p.operation === "arriendo" && p.currency_original === "CLP"
           ? fmtCLP(p.price_clp)
@@ -388,6 +429,7 @@ function renderCards(items) {
             </div>
 
             <div class="specs-row">${specs.join("")}</div>
+            ${dedupHtml}
             ${hlTags.length || warnTags.length ? `<div class="highlights">${hlTags.join("")}${warnTags.join("")}</div>` : ""}
             ${noteHtml}
           </div>
@@ -399,7 +441,7 @@ function renderCards(items) {
               </button>
               <a class="icon-btn" href="${escHtml(f.google_maps_url || "#")}" target="_blank" rel="noopener" title="Inspeccionar calle/edificio en Google Maps">🗺️ Maps</a>
               <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Historial de precio y notas">📈 Notas</button>
-              <button class="icon-btn" onclick="hideProperty(${p.id})" title="Descartar esta oferta">🚫</button>
+              <button class="icon-btn" onclick="hideProperty(${p.id})" title="Tachar / enviar a descartadas">✕ Tachar</button>
             </div>
             <a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver aviso ↗</a>
           </div>
@@ -427,6 +469,38 @@ window.hideProperty = async function (id) {
   });
   await Promise.all([loadProperties(), loadMeta()]);
 };
+
+window.restoreProperty = async function (id) {
+  await fetch(`/api/properties/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_hidden: false }),
+  });
+  await Promise.all([openHiddenModal(), loadProperties(), loadMeta()]);
+};
+
+async function openHiddenModal() {
+  const resp = await fetch("/api/properties/hidden");
+  const data = await resp.json();
+  const items = data.items || [];
+  const tbody = $("hiddenTableBody");
+  tbody.innerHTML = items.length
+    ? items
+        .map(
+          (p) => `
+          <tr>
+            <td><strong>${escHtml(p.comuna)}</strong></td>
+            <td>${escHtml(p.property_type)}</td>
+            <td>${fmtUF(p.price_uf, 0)}</td>
+            <td>${p.bedrooms ?? "—"}D</td>
+            <td><a href="${escHtml(p.url)}" target="_blank" rel="noopener" style="color:#93c5fd;">${escHtml(p.title)}</a></td>
+            <td><button class="btn btn-secondary btn-sm" onclick="restoreProperty(${p.id})">↩️ Reponer</button></td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="6" class="muted">No tienes propiedades tachadas todavía.</td></tr>`;
+  $("hiddenModal").classList.remove("hidden");
+}
 
 window.openDetailModal = async function (id) {
   const prop = state.items.find((x) => x.id === id);
@@ -624,7 +698,8 @@ function wireEvents() {
   [
     "finSavingsUf", "finSubsidyMode", "finT3Sub", "finT4Sub", "finRateUsed",
     "finNewDiscount", "finYears", "finMaxDivDepto", "finIdealDivDepto", "finMaxDivCasa",
-    "finAllow2dT2", "finInsurance", "finParkingStrict",
+    "finMinPriceUf", "finMaxMetroM",
+    "finAllow2dT2", "finExcludeBlocks", "finMaipuMetro", "finInsurance", "finParkingStrict",
   ].forEach((id) => {
     $(id).addEventListener("change", saveAndRecalculateFinance);
   });
@@ -697,15 +772,16 @@ function wireEvents() {
   });
 
   const filterIds = [
-    "fOperation", "fComuna", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fSort",
+    "fOperation", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fSort",
     "fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch",
-    "fMeetsPlan", "fAuctions", "fExcludeGuetos", "fParking", "fFavs", "fDrops",
+    "fMeetsPlan", "fDedupe", "fAuctions", "fExcludeGuetos", "fParking", "fFavs", "fDrops",
   ];
   let debounce = null;
   filterIds.forEach((id) => {
     const el = $(id);
     const ev = el.tagName === "INPUT" && el.type !== "checkbox" ? "input" : "change";
     el.addEventListener(ev, () => {
+      if (id === "fExcludeGuetos") renderFilterComunaChips();
       clearTimeout(debounce);
       debounce = setTimeout(loadProperties, ev === "input" ? 240 : 0);
     });
@@ -713,7 +789,8 @@ function wireEvents() {
 
   $("btnResetFilters").addEventListener("click", () => {
     $("fOperation").value = "venta";
-    $("fComuna").value = "";
+    state.filterComunas = [];
+    renderFilterComunaChips();
     $("fTramo").value = "todos";
     $("fCondition").value = "todas";
     $("fType").value = "todos";
@@ -722,6 +799,7 @@ function wireEvents() {
     $("fSort").value = "score_desc";
     ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((i) => ($(i).value = ""));
     $("fMeetsPlan").checked = true;
+    $("fDedupe").checked = true;
     $("fExcludeGuetos").checked = true;
     ["fAuctions", "fParking", "fFavs", "fDrops"].forEach((i) => ($(i).checked = false));
     loadProperties();
@@ -730,6 +808,7 @@ function wireEvents() {
   $("btnExport").addEventListener("click", () => {
     window.location.href = `/api/export?${buildFilterQuery()}`;
   });
+  $("btnHidden").addEventListener("click", openHiddenModal);
   $("btnBenchmarks").addEventListener("click", openBenchModal);
   $("btnRuns").addEventListener("click", openRunsModal);
   $("btnBackup").addEventListener("click", () => $("backupModal").classList.remove("hidden"));
