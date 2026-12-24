@@ -19,8 +19,10 @@
 
 * { box-sizing: border-box; }
 
-body {
+html, body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -96,12 +98,14 @@ code {
 
 .container {
   max-width: 1460px;
+  width: 100%;
   margin: 0 auto;
   padding: 18px 20px 60px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
+.container > *, .panel { min-width: 0; max-width: 100%; }
 
 .panel {
   background: var(--bg-card);
@@ -310,6 +314,8 @@ code {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 9px;
+  max-width: 100%;
+  min-width: 0;
 }
 .multi-comuna-label {
   font-size: 0.78rem;
