@@ -33,15 +33,26 @@ def _detect_parking_and_storage(text: str) -> tuple[int | None, int | None]:
     parking: int | None = None
     storage: int | None = None
 
-    if re.search(r"sin\s+estacionamiento", low):
+    # Limpiar menciones trampa (estacionamiento de visitas, común, opción de arriendo, etc.)
+    cleaned_park = re.sub(
+        r"(?:estacionamientos?\s+(?:de\s+)?visitas?|"
+        r"estacionamientos?\s+(?:com[uú]n(?:es)?|compartidos?|p[uú]blicos?|rotativos?|no\s+asignados?|por\s+orden\s+de\s+llegada)|"
+        r"(?:opci[oó]n|posibilidad|alternativa|factibilidad)\s+(?:de\s+)?(?:arriendo|arrendar|compra|comprar)?\s*(?:de\s+)?estacionamientos?|"
+        r"(?:arriendo|se\s+arrienda|arrendar)\s+(?:de\s+)?estacionamientos?|"
+        r"estacionamientos?\s+(?:opcional(?:es)?|aparte|no\s+incluido))",
+        " ",
+        low,
+    )
+
+    if re.search(r"sin\s+(?:estacionamiento|estac\.?)|no\s+(?:tiene|incluye|cuenta\s+con)\s+estacionamiento", cleaned_park):
         parking = 0
     else:
-        m_num = re.search(r"(\d+)\s*estacionamiento", low)
+        m_num = re.search(r"(\d+)\s*estacionamiento", cleaned_park)
         if m_num:
             val = int(m_num.group(1))
             if 0 <= val <= 10:
                 parking = val
-        elif re.search(r"\bestacionamiento|\bestac\.?\b|\bgarage\b|\bcochera\b", low):
+        elif re.search(r"\bestacionamiento|\bestac\.?\b|\bgarage\b|\bcochera\b|entrada\s+de\s+auto", cleaned_park):
             parking = 1
 
     if re.search(r"sin\s+bodega", low):

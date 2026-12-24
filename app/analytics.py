@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import statistics
 import unicodedata
@@ -120,6 +121,66 @@ def extract_ggcc_clp(text: str) -> int | None:
     return None
 
 
+def extract_surface_from_text(text: str, property_type: str = "departamento") -> tuple[float | None, bool]:
+    """
+    Rescata m² desde título o descripción cuando el portal no trajo el dato estructurado.
+    Evita confundir con m² de terraza, bodega, balcón o logia.
+    Retorna (m2, is_useful).
+    """
+    if not text:
+        return None, False
+    low = text.lower()
+    # Buscar menciones tipo "58 m2", "64,5 m² útiles", "72 mts2 construidos"
+    pattern = re.compile(
+        r"(?:(terraza|balc[oó]n|bodega|logia|patio|estacionamiento|jard[ií]n)\s+(?:de\s+)?)?"
+        r"(\d{2,3}(?:[\.,]\d)?)\s*(?:m2|m²|mts\.?\s*2|metros?\s*cuadrados?)\s*([uú]tiles?|construidos?|totales?|aprox\.?)?",
+        re.IGNORECASE,
+    )
+    best_useful: float | None = None
+    best_any: float | None = None
+    min_ok = 28.0 if property_type != "casa" else 38.0
+    max_ok = 240.0 if property_type != "casa" else 450.0
+    for m in pattern.finditer(low):
+        if m.group(1):
+            continue  # Es terraza/bodega/balcón/patio
+        try:
+            val = float(m.group(2).replace(",", "."))
+        except ValueError:
+            continue
+        if not (min_ok <= val <= max_ok):
+            continue
+        qual = (m.group(3) or "").lower()
+        if "til" in qual or "construid" in qual:
+            best_useful = val
+            break
+        if best_any is None:
+            best_any = val
+    if best_useful is not None:
+        return round(best_useful, 1), True
+    if best_any is not None:
+        return round(best_any, 1), False
+    return None, False
+
+
+def _parse_user_meta(raw_val: Any) -> dict[str, Any]:
+    default = {"status": "", "overrides": {}, "checklist": {}}
+    if not raw_val:
+        return default
+    obj = raw_val
+    if isinstance(raw_val, str):
+        try:
+            obj = json.loads(raw_val)
+        except Exception:
+            return default
+    if not isinstance(obj, dict):
+        return default
+    return {
+        "status": str(obj.get("status") or ""),
+        "overrides": dict(obj.get("overrides") or {}) if isinstance(obj.get("overrides"), dict) else {},
+        "checklist": dict(obj.get("checklist") or {}) if isinstance(obj.get("checklist"), dict) else {},
+    }
+
+
 def enrich_properties(
     properties: list[dict[str, Any]],
     rent_benchmarks: list[dict[str, Any]],
@@ -131,9 +192,9 @@ def enrich_properties(
     Enriquece cada propiedad con:
     - Comparativa de UF/m² contra la mediana de su comuna y tipo
     - Arriendo estimado de la zona, Cap Rate bruto anual (%) y años de recuperación
-    - Simulación DS1 (Tramo 2 / 3 / 4), tasa rebajada vivienda nueva y dividendo mensual estimado
-    - Flujo mensual neto si se arrienda (Arriendo − Dividendo) y calce con el plan del comprador
-    - Puntaje transparente y configurable (X / MAX pts por categoría)
+    - Simulación DS1 (Tramo 2 / 3 / 4), tasa rebajada vivienda nueva, dividendo y efectivo real
+    - Rescate de m² desde texto, limpieza de falsos positivos de estacionamiento y detección de pines genéricos
+    - Overrides manuales del usuario, seguimiento y puntaje transparente (X / MAX pts por categoría)
     """
     cfg = finance_cfg or FinanceConfig()
     scfg = score_cfg or ScoreConfig()
@@ -142,6 +203,22 @@ def enrich_properties(
     bench_map: dict[tuple[str, str, int], dict[str, Any]] = {}
     for b in rent_benchmarks:
         bench_map[(b["comuna_slug"], b["property_type"], int(b["bedrooms"]))] = b
+
+    # 1b. Detectar coordenadas genéricas repetidas (centroide de comuna usado por varios avisos distintos)
+    coord_buckets: dict[tuple[str, float, float], set[str]] = {}
+    coord_counts: dict[tuple[str, float, float], int] = {}
+    for raw in properties:
+        lat, lng = raw.get("latitude"), raw.get("longitude")
+        if lat is None or lng is None:
+            continue
+        ck = (raw.get("comuna_slug") or "", round(float(lat), 4), round(float(lng), 4))
+        coord_counts[ck] = coord_counts.get(ck, 0) + 1
+        sig = _extract_street_signature(raw) or (raw.get("title") or "")[:24].lower()
+        coord_buckets.setdefault(ck, set()).add(sig)
+    generic_coords = {
+        ck for ck, cnt in coord_counts.items()
+        if cnt >= 6 and len(coord_buckets.get(ck, set())) >= 4
+    }
 
     # 2. Mediana de UF/m² por (comuna_slug, property_type, operation)
     uf_m2_groups: dict[tuple[str, str, str], list[float]] = {}
@@ -161,10 +238,45 @@ def enrich_properties(
 
     for raw in properties:
         p = dict(raw)
+        user_meta = _parse_user_meta(p.get("user_meta_json"))
+        overrides = dict(user_meta["overrides"])
+        checklist = dict(user_meta["checklist"])
+        # Sincronizar dueño directo desde checklist o overrides
+        if checklist.get("direct_owner") and not overrides.get("direct_owner"):
+            overrides["direct_owner"] = True
+        elif overrides.get("direct_owner") and not checklist.get("direct_owner"):
+            checklist["direct_owner"] = True
+        user_meta["overrides"] = overrides
+        user_meta["checklist"] = checklist
+        p["user_meta"] = user_meta
+        p["user_status"] = user_meta["status"]
+
         c_slug = p.get("comuna_slug") or ""
         p_type = p.get("property_type") or "departamento"
         op = p.get("operation") or "venta"
         beds = p.get("bedrooms")
+
+        # Aplicar override manual de superficie o rescatar desde texto si venía vacío
+        p["surface_from_text"] = False
+        p["surface_verified"] = False
+        ov_surf = overrides.get("surface_m2")
+        if ov_surf is not None and str(ov_surf) != "":
+            s_ov = round(float(ov_surf), 1)
+            if s_ov > 5:
+                p["surface_useful_m2"] = s_ov
+                p["surface_total_m2"] = s_ov
+                p["surface_verified"] = True
+        elif not p.get("surface_useful_m2") and not p.get("surface_total_m2"):
+            rescued_m2, is_useful = extract_surface_from_text(
+                f"{p.get('title') or ''} {p.get('description_snippet') or ''}",
+                property_type=p_type,
+            )
+            if rescued_m2:
+                p["surface_total_m2"] = rescued_m2
+                if is_useful:
+                    p["surface_useful_m2"] = rescued_m2
+                p["surface_from_text"] = True
+
         surface = p.get("surface_useful_m2") or p.get("surface_total_m2")
 
         price_uf = p.get("price_uf")
@@ -175,6 +287,19 @@ def enrich_properties(
         elif price_clp and not price_uf and uf_clp > 0:
             price_uf = round(float(price_clp) / uf_clp, 2)
             p["price_uf"] = price_uf
+
+        # Recalcular UF/m² si se rescató o corrigió la superficie
+        if surface and float(surface) > 5 and price_uf:
+            p["uf_per_m2"] = round(float(price_uf) / float(surface), 2)
+
+        # Verificar si el pin GPS es un centroide genérico de comuna (salvo distancia verificada manual)
+        lat_v, lng_v = p.get("latitude"), p.get("longitude")
+        has_manual_metro = overrides.get("metro_distance_m") is not None and str(overrides.get("metro_distance_m")) != ""
+        gps_is_approx = False
+        if not has_manual_metro and lat_v is not None and lng_v is not None:
+            ck = (c_slug, round(float(lat_v), 4), round(float(lng_v), 4))
+            gps_is_approx = ck in generic_coords
+        p["gps_is_approx"] = gps_is_approx
 
         # Comparativa UF/m² vs mediana de la zona
         z_key = (c_slug, p_type, op)
@@ -251,9 +376,20 @@ def enrich_properties(
         p["gross_yield_pct"] = gross_yield_pct
         p["payback_years"] = payback_years
 
-        # Simulación financiera DS1 + Hipotecario + Espacio/Google Maps
-        fin = evaluate_property_finance(p, uf_clp=uf_clp, cfg=cfg, estimated_rent_clp=est_rent_clp)
+        # Simulación financiera DS1 + Hipotecario + Espacio/Google Maps (aplicando overrides del usuario)
+        fin = evaluate_property_finance(
+            p,
+            uf_clp=uf_clp,
+            cfg=cfg,
+            estimated_rent_clp=est_rent_clp,
+            user_overrides=overrides,
+        )
+        if gps_is_approx and fin.get("metro_label"):
+            fin["metro_label"] = f"~{fin['metro_label']} (pin aprox. comuna)"
         p["finance"] = fin
+        # Reflejar estacionamiento limpio/verificado en el objeto de salida
+        if fin.get("applicable"):
+            p["parking"] = fin.get("effective_parking")
 
         # Variación histórica de precio
         price_change_uf = None
@@ -273,13 +409,28 @@ def enrich_properties(
         except Exception:
             pass
         p["days_tracked"] = days_tracked
+        p["is_new_listing"] = days_tracked <= 2
+        if price_change_uf is not None and price_change_uf < 0:
+            p["is_negotiable"] = True
+            p["negotiable_label"] = f"Bajó {abs(price_change_uf):.0f} UF"
+        elif days_tracked >= 21:
+            p["is_negotiable"] = True
+            p["negotiable_label"] = f"{days_tracked}d publicado"
+        else:
+            p["is_negotiable"] = False
+            p["negotiable_label"] = ""
 
-        # Detectar GGCC declarados en texto del aviso (solo para departamentos)
-        detected_ggcc_clp = (
-            extract_ggcc_clp(f"{p.get('title') or ''} {p.get('description_snippet') or ''}")
-            if p_type != "casa"
-            else 0
-        )
+        # Detectar GGCC declarados en texto del aviso (o sobreescritos por el usuario)
+        ov_ggcc = overrides.get("ggcc_clp")
+        if ov_ggcc is not None and str(ov_ggcc) != "":
+            detected_ggcc_clp: int | None = max(0, int(round(float(ov_ggcc))))
+            ggcc_verified_tag = " ✓"
+        elif p_type == "casa":
+            detected_ggcc_clp = 0
+            ggcc_verified_tag = ""
+        else:
+            detected_ggcc_clp = extract_ggcc_clp(f"{p.get('title') or ''} {p.get('description_snippet') or ''}")
+            ggcc_verified_tag = ""
         p["detected_ggcc_clp"] = detected_ggcc_clp
 
         # Puntaje transparente y personalizable por categorías (cada bloque reporta X / MAX pts)
@@ -320,59 +471,69 @@ def enrich_properties(
             b_det = "No informado"
         _add_item("bedrooms", "Dormitorios", b_det, b_pts, scfg.w_bedrooms)
 
-        # 2. Estacionamiento
-        if (p.get("parking") or 0) >= 1 or fin.get("has_parking"):
-            pk_count = p.get("parking") or 1
+        # 2. Estacionamiento (usa detector limpio sin falsos positivos de visitas/común + override manual)
+        has_clean_parking = bool(fin.get("has_parking")) if fin.get("applicable") else bool((p.get("parking") or 0) >= 1)
+        if has_clean_parking:
+            pk_count = fin.get("effective_parking") or p.get("parking") or 1
             pk_pts = scfg.w_parking
-            pk_det = f"Confirmado ({pk_count})"
+            pk_det = f"Confirmado ({pk_count}){' ✓' if fin.get('parking_verified') else ''}"
             highlights.append("Estacionamiento confirmado")
+        elif fin.get("parking_doubtful"):
+            pk_pts = 0
+            pk_det = "Solo visitas/común o arriendo (no privado)"
+        elif fin.get("effective_parking") == 0:
+            pk_pts = 0
+            pk_det = "Sin estacionamiento" + (" ✓" if fin.get("parking_verified") else "")
         else:
             pk_pts = 0
             pk_det = "No confirmado"
         _add_item("parking", "Estacionamiento", pk_det, pk_pts, scfg.w_parking)
 
-        # 3. Cercanía al Metro operativo o Próxima Línea 7 (graduado por metros reales)
-        # <500m increíble (100%) | 500-599m muy bueno (84%) | 600-699m bien (68%)
-        # 700-749m decente (53%) | 750-800m límite (37%) | 801-1200m bajo (21%) | 1201-1600m muy lejos (11%) | >1600m (0%)
+        # 3. Cercanía al Metro operativo o Próxima Línea 7 (graduado por metros reales; modera pines genéricos)
         eff_m = fin.get("metro_effective_distance_m")
-        if eff_m is not None:
+        if gps_is_approx:
+            m_pts = _scale(scfg.w_metro, 0.21)
+            m_det = "Pin aprox. en comuna (verificar dirección real)"
+        elif eff_m is not None:
             eff_int = int(eff_m)
             uses_l7 = bool(
                 fin.get("l7_station")
                 and fin.get("l7_distance_m") is not None
                 and int(fin["l7_distance_m"]) == eff_int
+                and fin.get("metro_source") != "manual"
             )
             st_label = f"Próxima {fin['l7_station']}" if uses_l7 else f"Metro {fin.get('metro_station') or ''}".strip()
             walk_min = fin.get("l7_walk_min") if uses_l7 else fin.get("metro_walk_min")
             dist_txt = f"{eff_int} m" if eff_int < 1000 else f"{eff_int / 1000:.1f} km"
+            ver_tag = " ✓" if fin.get("metro_source") == "manual" else ""
 
             if eff_int < 500:
                 m_pts = scfg.w_metro
-                m_det = f"Increíble · {st_label} ({dist_txt})"
+                m_det = f"Increíble · {st_label} ({dist_txt}){ver_tag}"
                 highlights.append(f"A {walk_min} min de {st_label}")
             elif eff_int < 600:
                 m_pts = _scale(scfg.w_metro, 0.84)
-                m_det = f"Muy bueno · {st_label} ({dist_txt})"
+                m_det = f"Muy bueno · {st_label} ({dist_txt}){ver_tag}"
                 highlights.append(f"A {walk_min} min de {st_label}")
             elif eff_int < 700:
                 m_pts = _scale(scfg.w_metro, 0.68)
-                m_det = f"Bien · {st_label} ({dist_txt})"
+                m_det = f"Bien · {st_label} ({dist_txt}){ver_tag}"
                 highlights.append(f"A {walk_min} min de {st_label}")
             elif eff_int < 750:
                 m_pts = _scale(scfg.w_metro, 0.53)
-                m_det = f"Decente · {st_label} ({dist_txt})"
+                m_det = f"Decente · {st_label} ({dist_txt}){ver_tag}"
             elif eff_int <= 800:
                 m_pts = _scale(scfg.w_metro, 0.37)
-                m_det = f"En el límite · {st_label} ({dist_txt})"
+                m_det = f"En el límite · {st_label} ({dist_txt}){ver_tag}"
             elif eff_int <= 1200:
                 m_pts = _scale(scfg.w_metro, 0.21)
-                m_det = f"Bajo (>800 m) · {st_label} ({dist_txt})"
+                m_det = f"Bajo (>800 m) · {st_label} ({dist_txt}){ver_tag}"
             elif eff_int <= 1600:
                 m_pts = _scale(scfg.w_metro, 0.11)
-                m_det = f"Lejos · {st_label} ({dist_txt})"
+                m_det = f"Lejos · {st_label} ({dist_txt}){ver_tag}"
             else:
                 m_pts = 0
-                m_det = f"Muy lejos · {st_label} ({dist_txt})"
+                m_det = f"Muy lejos · {st_label} ({dist_txt}){ver_tag}"
         elif fin.get("metro_category") in ("muy_cerca", "cerca"):
             m_pts = _scale(scfg.w_metro, 0.21)
             m_det = "Menciona Metro en texto (sin GPS)"
@@ -381,7 +542,7 @@ def enrich_properties(
             m_det = "Sin GPS en aviso"
         _add_item("metro", "Metro / L7", m_det, m_pts, scfg.w_metro)
 
-        # 4. Tipo de propiedad y Gastos Comunes (Casa sin GGCC = 100%; Depto según GGCC si figura)
+        # 4. Tipo de propiedad y Gastos Comunes (Casa sin GGCC = 100%; Depto según GGCC detectado o verificado)
         if p_type == "casa":
             tg_pts = scfg.w_type_ggcc
             tg_det = "Casa (sin GGCC)"
@@ -391,22 +552,22 @@ def enrich_properties(
                 gg_fmt = f"${detected_ggcc_clp:,.0f}".replace(",", ".")
                 if detected_ggcc_clp == 0:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.82)
-                    tg_det = "Depto sin GGCC (increíble)"
+                    tg_det = f"Depto sin GGCC (increíble){ggcc_verified_tag}"
                 elif detected_ggcc_clp < 50000:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.82)
-                    tg_det = f"Depto · GGCC increíble ({gg_fmt})"
+                    tg_det = f"Depto · GGCC increíble ({gg_fmt}){ggcc_verified_tag}"
                 elif detected_ggcc_clp <= 60000:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.64)
-                    tg_det = f"Depto · GGCC muy bueno ({gg_fmt})"
+                    tg_det = f"Depto · GGCC muy bueno ({gg_fmt}){ggcc_verified_tag}"
                 elif detected_ggcc_clp <= 70000:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.45)
-                    tg_det = f"Depto · GGCC bueno ({gg_fmt})"
+                    tg_det = f"Depto · GGCC bueno ({gg_fmt}){ggcc_verified_tag}"
                 elif detected_ggcc_clp <= 95000:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.27)
-                    tg_det = f"Depto · GGCC normal ({gg_fmt})"
+                    tg_det = f"Depto · GGCC normal ({gg_fmt}){ggcc_verified_tag}"
                 else:
                     tg_pts = _scale(scfg.w_type_ggcc, 0.09)
-                    tg_det = f"Depto · GGCC alto ({gg_fmt})"
+                    tg_det = f"Depto · GGCC alto ({gg_fmt}){ggcc_verified_tag}"
             else:
                 tg_pts = _scale(scfg.w_type_ggcc, 0.27)
                 tg_det = "Departamento (GGCC no informado)"
@@ -415,36 +576,37 @@ def enrich_properties(
         # 5. Superficie (rangos distintos para Depto vs Casa)
         surf_useful = float(p["surface_useful_m2"]) if p.get("surface_useful_m2") else None
         surf_total = float(p["surface_total_m2"]) if p.get("surface_total_m2") else None
+        s_tag = " ✓" if p.get("surface_verified") else (" (del texto)" if p.get("surface_from_text") else "")
         if p_type == "casa":
             s_ref = surf_total or surf_useful
             if s_ref is None:
                 sf_pts, sf_det = 0, "Metraje no informado"
             elif s_ref >= 110 or (surf_useful is not None and surf_useful >= 85):
-                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (casa amplia con patio)"
+                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (casa amplia con patio){s_tag}"
             elif s_ref >= 85 or (surf_useful is not None and surf_useful >= 70):
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (casa bastante buena)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (casa bastante buena){s_tag}"
             elif s_ref >= 68 or (surf_useful is not None and surf_useful >= 60):
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (casa decente)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (casa decente){s_tag}"
             elif s_ref >= 55 or (surf_useful is not None and surf_useful >= 50):
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (casa justa)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (casa justa){s_tag}"
             else:
-                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (casa pequeña)"
+                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (casa pequeña){s_tag}"
         else:
             s_ref = surf_useful or surf_total
             if s_ref is None:
                 sf_pts, sf_det = 0, "Metraje no informado"
             elif s_ref >= 60:
-                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (increíble ≥60 m²)"
+                sf_pts, sf_det = scfg.w_surface, f"{s_ref:.0f} m² (increíble ≥60 m²){s_tag}"
             elif s_ref >= 55:
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (bastante buena)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.83), f"{s_ref:.0f} m² (bastante buena){s_tag}"
             elif s_ref >= 50:
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (decente)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.67), f"{s_ref:.0f} m² (decente){s_tag}"
             elif s_ref >= 48:
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (justa)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.33), f"{s_ref:.0f} m² (justa){s_tag}"
             elif s_ref >= 45:
-                sf_pts, sf_det = _scale(scfg.w_surface, 0.17), f"{s_ref:.0f} m² (chica)"
+                sf_pts, sf_det = _scale(scfg.w_surface, 0.17), f"{s_ref:.0f} m² (chica){s_tag}"
             else:
-                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (muy pequeña)"
+                sf_pts, sf_det = 0, f"{s_ref:.0f} m² (muy pequeña){s_tag}"
         _add_item("surface", "Superficie", sf_det, sf_pts, scfg.w_surface)
 
         # 6. Comuna preferida (pesos personalizables por comuna)
@@ -690,12 +852,20 @@ def apply_post_filters(
     max_dividend_clp: float | None = None,
     exclude_comunas: list[str] | None = None,
     deduplicate: bool = True,
+    status_filter: str = "",
+    only_accepts_ds1: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     out = items
     if only_meets_plan:
         out = [p for p in out if p.get("finance", {}).get("meets_plan")]
     if only_auctions:
         out = [p for p in out if p.get("finance", {}).get("is_auction")]
+    if status_filter == "any":
+        out = [p for p in out if (p.get("user_status") or "") != ""]
+    elif status_filter:
+        out = [p for p in out if (p.get("user_status") or "") == status_filter]
+    if only_accepts_ds1:
+        out = [p for p in out if bool((p.get("user_meta") or {}).get("checklist", {}).get("accepts_ds1"))]
     if metro_proximity == "muy_cerca":
         out = [p for p in out if p.get("finance", {}).get("metro_category") == "muy_cerca"]
     elif metro_proximity == "cerca":

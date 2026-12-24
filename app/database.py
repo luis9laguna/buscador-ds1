@@ -82,6 +82,7 @@ def init_db() -> None:
                 is_favorite INTEGER NOT NULL DEFAULT 0,
                 is_hidden INTEGER NOT NULL DEFAULT 0,
                 notes TEXT NOT NULL DEFAULT '',
+                user_meta_json TEXT NOT NULL DEFAULT '{}',
                 UNIQUE(portal, external_id)
             );
 
@@ -152,6 +153,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE properties ADD COLUMN latitude REAL")
         if "longitude" not in cols:
             conn.execute("ALTER TABLE properties ADD COLUMN longitude REAL")
+        if "user_meta_json" not in cols:
+            conn.execute("ALTER TABLE properties ADD COLUMN user_meta_json TEXT NOT NULL DEFAULT '{}'")
 
         # Crear perfil predeterminado del plan DS1 si todavía no hay perfiles guardados
         prof_count = conn.execute("SELECT COUNT(*) FROM search_profiles").fetchone()[0]
@@ -641,6 +644,7 @@ def update_property_user_fields(
     is_favorite: bool | None = None,
     is_hidden: bool | None = None,
     notes: str | None = None,
+    user_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     updates: list[str] = []
     params: list[Any] = []
@@ -653,6 +657,9 @@ def update_property_user_fields(
     if notes is not None:
         updates.append("notes = ?")
         params.append(notes)
+    if user_meta is not None:
+        updates.append("user_meta_json = ?")
+        params.append(json.dumps(user_meta, ensure_ascii=False))
 
     if not updates:
         return None

@@ -304,14 +304,87 @@ def analyze_building_and_space(prop: dict[str, Any], l7_max_distance_m: int = 80
     }
 
 
+PARKING_TRAP_RE = re.compile(
+    r"(?:estacionamientos?\s+(?:de\s+)?visitas?|"
+    r"estacionamientos?\s+(?:com[uú]n(?:es)?|compartidos?|p[uú]blicos?|rotativos?|no\s+asignados?|por\s+orden\s+de\s+llegada)|"
+    r"(?:opci[oó]n|posibilidad|alternativa|factibilidad)\s+(?:de\s+)?(?:arriendo|arrendar|compra|comprar)?\s*(?:de\s+)?estacionamientos?|"
+    r"(?:arriendo|se\s+arrienda|arrendar)\s+(?:de\s+)?estacionamientos?|"
+    r"estacionamientos?\s+(?:opcional(?:es)?|aparte|no\s+incluido))",
+    re.IGNORECASE,
+)
+
+
+def evaluate_parking_clean(
+    parking_raw: int | None,
+    full_txt: str,
+    portal: str = "",
+    override_parking: int | None = None,
+) -> tuple[int | None, bool, bool]:
+    """
+    Evalúa estacionamiento filtrando falsos positivos ('estacionamiento de visitas', 'común', 'opción de arriendo').
+    Retorna: (parking_val, is_doubtful, is_manual_override).
+    """
+    if override_parking is not None:
+        return int(override_parking), False, True
+
+    low = (full_txt or "").lower()
+    has_trap = bool(PARKING_TRAP_RE.search(low))
+    cleaned = PARKING_TRAP_RE.sub(" ", low)
+
+    has_explicit_no = bool(
+        re.search(r"sin\s+(?:estacionamiento|estac\.?)|no\s+(?:tiene|incluye|cuenta\s+con)\s+estacionamiento", cleaned)
+    )
+    has_positive_clean = bool(
+        re.search(
+            r"(\bestacionamiento|\bestac\.?\b|\bgarage\b|\bcochera\b|\b[1-4]\s*e\b|\+\s*e\b|\bc/\s*e(st)?\b|\bcon\s+est\b|entrada\s+de\s+auto|capacidad\s+para\s+\d+\s*(?:auto|veh[ií]culo))",
+            cleaned,
+        )
+    )
+
+    if has_explicit_no:
+        return 0, False, False
+
+    # Si venía parking=1 desde TOCTOC pero la única mención en la descripción era una frase trampa -> falso positivo!
+    if parking_raw is not None and int(parking_raw) >= 1:
+        if has_trap and not has_positive_clean and portal == "toctoc":
+            return 0, True, False
+        return int(parking_raw), False, False
+
+    if parking_raw == 0:
+        return 0, False, False
+
+    if has_positive_clean:
+        return 1, False, False
+    if has_trap:
+        return 0, True, False
+    return None, False, False
+
+
 def evaluate_property_finance(
     prop: dict[str, Any],
     uf_clp: float,
     cfg: FinanceConfig,
     estimated_rent_clp: float | None = None,
+    user_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evalúa subsidio DS1, crédito hipotecario, dividendo mensual y calce con el plan del usuario."""
+    overrides = user_overrides or {}
     space_info = analyze_building_and_space(prop, l7_max_distance_m=cfg.l7_max_distance_m)
+
+    # Si el usuario verificó distancia manual al Metro, sobreescribir categoría/distancia
+    if overrides.get("metro_distance_m") is not None and str(overrides.get("metro_distance_m")) != "":
+        ov_m = max(0, int(round(float(overrides["metro_distance_m"]))))
+        ov_min = max(1, int(round(ov_m / 80.0)))
+        ov_cat = "muy_cerca" if ov_m <= 800 else ("cerca" if ov_m <= 1200 else "lejos")
+        space_info["metro_distance_m"] = ov_m
+        space_info["metro_effective_distance_m"] = ov_m
+        space_info["metro_walk_min"] = ov_min
+        space_info["metro_category"] = ov_cat
+        space_info["metro_actual_category"] = ov_cat
+        space_info["metro_source"] = "manual"
+        st_name = space_info.get("metro_station") or "Metro"
+        dist_lbl = f"{ov_m} m" if ov_m < 1000 else f"{ov_m / 1000:.1f} km"
+        space_info["metro_label"] = f"{dist_lbl} ({ov_min} min) · {st_name} (verificado ✓)"
 
     if (prop.get("operation") or "venta") != "venta" or not prop.get("price_uf"):
         return {
@@ -359,16 +432,25 @@ def evaluate_property_finance(
     within_div_limit = div_total_clp <= div_limit_clp
     is_ideal_div = div_total_clp <= ideal_limit_clp
 
-    ggcc_est = 0.0 if p_type == "casa" else cfg.est_ggcc_depto_clp
+    ggcc_override = overrides.get("ggcc_clp")
+    if ggcc_override is not None and str(ggcc_override) != "":
+        ggcc_est = max(0.0, float(ggcc_override))
+        ggcc_is_verified = True
+    else:
+        ggcc_est = 0.0 if p_type == "casa" else cfg.est_ggcc_depto_clp
+        ggcc_is_verified = False
     total_monthly_clp = round(div_total_clp + ggcc_est)
 
-    # 4b. Renta líquida mínima bancaria (regla 4x dividendo = 25% carga) y gastos operacionales/corredora
+    # 4b. Renta líquida mínima bancaria (regla 4x dividendo = 25% carga) y efectivo real necesario hoy
     min_income_clp = round(div_total_clp * 4)
+    is_direct_owner = bool(overrides.get("direct_owner"))
+    savings_clp = round(savings_uf * uf_clp)
     op_costs_uf = 30.0  # Tasación + estudio títulos + notaría + CBR (~25-35 UF)
     op_costs_clp = round(op_costs_uf * uf_clp)
-    broker_fee_uf = round(price_uf * 0.0238, 1)  # 2% + IVA (si hay corredora; $0 si dueño directo)
-    broker_fee_clp = round(broker_fee_uf * uf_clp)
+    broker_fee_uf = 0.0 if is_direct_owner else round(price_uf * 0.0238, 1)  # 2% + IVA ($0 dueño directo)
+    broker_fee_clp = 0 if is_direct_owner else round(broker_fee_uf * uf_clp)
     extra_cash_with_broker_clp = op_costs_clp + broker_fee_clp
+    total_cash_today_clp = savings_clp + extra_cash_with_broker_clp
 
     # 5. Flujo mensual si se arrienda después del 1er año
     net_rent_cashflow_clp = (
@@ -409,23 +491,26 @@ def evaluate_property_finance(
     elif baths == 1 and (beds or 0) >= 3:
         plan_reasons_ok.append("3D + 1B (mejor aprovechamiento del espacio)")
 
-    # Estacionamiento (revisa campo estructurado, título y descripción completa, incluyendo abreviaciones como '1E', '+E', 'c/est')
-    full_txt = f"{prop.get('title') or ''} {prop.get('address') or ''} {prop.get('description_snippet') or ''}".lower()
-    inferred_parking = parking
-    if inferred_parking is None:
-        if re.search(r"sin\s+(estacionamiento|estac\.?)", full_txt):
-            inferred_parking = 0
-        elif re.search(
-            r"(\bestacionamiento|\bestac\.?\b|\bgarage\b|\bcochera\b|\b[1-4]\s*e\b|\+\s*e\b|\bc/\s*e(st)?\b|\bcon\s+est\b|entrada\s+de\s+auto|veh[ií]culo)",
-            full_txt,
-        ):
-            inferred_parking = 1
+    # Estacionamiento limpio (descarta 'estacionamiento de visitas', 'común', 'opción de arriendo' y respeta override manual)
+    full_txt = f"{prop.get('title') or ''} {prop.get('address') or ''} {prop.get('description_snippet') or ''}"
+    ov_park = overrides.get("parking")
+    ov_park_int = int(ov_park) if (ov_park is not None and str(ov_park) != "") else None
+    inferred_parking, parking_doubtful, parking_verified = evaluate_parking_clean(
+        parking,
+        full_txt,
+        portal=str(prop.get("portal") or ""),
+        override_parking=ov_park_int,
+    )
 
     if inferred_parking is not None and int(inferred_parking) >= 1:
-        plan_reasons_ok.append(f"Con estacionamiento ({inferred_parking})")
+        tag = " (verificado ✓)" if parking_verified else ""
+        plan_reasons_ok.append(f"Con estacionamiento ({inferred_parking}){tag}")
     elif inferred_parking == 0:
         meets_parking = False
-        plan_warnings.append("Aviso indica SIN estacionamiento")
+        if parking_doubtful:
+            plan_warnings.append("Solo menciona estacionamiento de visitas/común o en arriendo (no privado)")
+        else:
+            plan_warnings.append("Sin estacionamiento privado" + (" (verificado ✓)" if parking_verified else ""))
     else:
         if cfg.require_parking_strict:
             meets_parking = False
@@ -486,16 +571,23 @@ def evaluate_property_finance(
         "within_dividend_limit": within_div_limit,
         "is_ideal_dividend": is_ideal_div,
         "est_ggcc_clp": ggcc_est,
+        "ggcc_is_verified": ggcc_is_verified,
         "total_monthly_clp": total_monthly_clp,
         "min_income_clp": min_income_clp,
+        "is_direct_owner": is_direct_owner,
+        "savings_clp": savings_clp,
         "op_costs_uf": op_costs_uf,
         "op_costs_clp": op_costs_clp,
         "broker_fee_uf": broker_fee_uf,
         "broker_fee_clp": broker_fee_clp,
         "extra_cash_with_broker_clp": extra_cash_with_broker_clp,
+        "total_cash_today_clp": total_cash_today_clp,
         "net_rent_cashflow_clp": net_rent_cashflow_clp,
         "meets_plan": meets_plan,
         "has_parking": bool(inferred_parking and int(inferred_parking) >= 1),
+        "effective_parking": inferred_parking,
+        "parking_doubtful": parking_doubtful,
+        "parking_verified": parking_verified,
         "plan_reasons_ok": plan_reasons_ok,
         "plan_warnings": plan_warnings,
         **space_info,

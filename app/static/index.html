@@ -228,9 +228,25 @@
             </select>
           </div>
           <div class="field">
+            <label>📌 Seguimiento</label>
+            <select id="fStatus" class="input">
+              <option value="" selected>Todos</option>
+              <option value="any">Con algún estado</option>
+              <option value="revisar">👀 Por revisar</option>
+              <option value="contactado">📞 Contactado</option>
+              <option value="visita">🗓️ Visita agendada</option>
+              <option value="gusto">✅ Me gustó</option>
+              <option value="ofertado">📝 Ofertado</option>
+            </select>
+          </div>
+          <div class="field span-2">
             <label>Buscar texto</label>
             <input type="text" id="fSearch" class="input" placeholder="Calle, barrio, nota..." />
           </div>
+        </div>
+
+        <div class="checks-stack">
+          <label class="check-box"><input type="checkbox" id="fAcceptsDs1" /> <span>✅ Solo verificados por mí que "Aceptan DS1"</span></label>
         </div>
 
         <div class="modal-footer">
@@ -430,6 +446,60 @@
         <div id="modalMeta" class="modal-meta"></div>
         <div id="modalHighlights"></div>
         <div id="modalFinanceDetail" class="modal-finance"></div>
+
+        <!-- SEGUIMIENTO Y CHECKLIST DE COMPRA -->
+        <div class="user-track-box">
+          <div class="track-row">
+            <label for="modalStatus"><strong>📌 Estado:</strong></label>
+            <select id="modalStatus" class="input track-select">
+              <option value="">Sin estado</option>
+              <option value="revisar">👀 Por revisar</option>
+              <option value="contactado">📞 Contactado</option>
+              <option value="visita">🗓️ Visita agendada</option>
+              <option value="gusto">✅ Visitado (me gustó)</option>
+              <option value="ofertado">📝 Ofertado</option>
+            </select>
+          </div>
+          <div class="checklist-grid">
+            <label class="check-mini"><input type="checkbox" id="chkAcceptsDs1" /> <span>✅ Acepta DS1</span></label>
+            <label class="check-mini"><input type="checkbox" id="chkNoGhetto" /> <span>🏢 Sin gueto vertical</span></label>
+            <label class="check-mini"><input type="checkbox" id="chkGoodLight" /> <span>☀️ Buena luz / orient.</span></label>
+            <label class="check-mini"><input type="checkbox" id="chkDocsOk" /> <span>📄 Papeles al día</span></label>
+            <label class="check-mini span-2"><input type="checkbox" id="chkDirectOwner" /> <span>🤝 Dueño directo ($0 comisión corredora)</span></label>
+          </div>
+        </div>
+
+        <!-- CORRECCIÓN MANUAL DE DATOS VERIFICADOS -->
+        <details id="modalOverridesDetails" class="override-details">
+          <summary>✏️ Corregir datos verificados por mí <span id="overrideBadge" class="muted"></span></summary>
+          <div class="override-grid">
+            <div class="field">
+              <label>Estacionamiento real</label>
+              <select id="ovParking" class="input">
+                <option value="">Auto (del aviso)</option>
+                <option value="0">0 — No tiene</option>
+                <option value="1">1 estacionamiento</option>
+                <option value="2">2+ estacionamientos</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Superficie real (m²)</label>
+              <input type="number" id="ovSurface" class="input" min="15" max="500" step="1" placeholder="Auto" />
+            </div>
+            <div class="field">
+              <label>GGCC reales ($/mes)</label>
+              <input type="number" id="ovGgcc" class="input" min="0" max="500000" step="5000" placeholder="Auto" />
+            </div>
+            <div class="field">
+              <label>Distancia real Metro (m)</label>
+              <input type="number" id="ovMetroM" class="input" min="0" max="5000" step="50" placeholder="Auto" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnClearOverrides">↺ Limpiar correcciones</button>
+          </div>
+        </details>
+
         <h4 class="sec-h">📈 Historial de precios</h4>
         <div id="modalHistory" class="history-list"></div>
         <h4 class="sec-h">📝 Tus notas</h4>
@@ -438,7 +508,7 @@
           <a id="modalWhatsapp" href="#" target="_blank" rel="noopener" class="btn btn-wa btn-sm">📲 WhatsApp</a>
           <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🗺️ Google Maps</a>
           <a id="modalLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Aviso ↗</a>
-          <button id="btnSaveNotes" class="btn btn-primary btn-sm">Guardar notas</button>
+          <button id="btnSaveNotes" class="btn btn-primary btn-sm">💾 Guardar cambios</button>
         </div>
       </div>
     </div>

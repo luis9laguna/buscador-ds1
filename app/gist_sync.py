@@ -45,9 +45,12 @@ def export_user_state() -> dict[str, Any]:
     with database.get_conn() as conn:
         user_props = conn.execute(
             """
-            SELECT portal, external_id, is_favorite, is_hidden, notes
+            SELECT portal, external_id, is_favorite, is_hidden, notes, user_meta_json
             FROM properties
-            WHERE is_favorite = 1 OR is_hidden = 1 OR (notes IS NOT NULL AND notes != '')
+            WHERE is_favorite = 1
+               OR is_hidden = 1
+               OR (notes IS NOT NULL AND notes != '')
+               OR (user_meta_json IS NOT NULL AND user_meta_json != '' AND user_meta_json != '{}')
             """
         ).fetchall()
         profiles = conn.execute(
@@ -61,7 +64,7 @@ def export_user_state() -> dict[str, Any]:
         ).fetchone()
 
     return {
-        "version": 2,
+        "version": 3,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "properties": [dict(r) for r in user_props],
         "profiles": [dict(r) for r in profiles],
@@ -77,16 +80,22 @@ def import_user_state(payload: dict[str, Any]) -> int:
     restored = 0
     with database.get_conn() as conn:
         for p in payload.get("properties") or []:
+            um = p.get("user_meta_json")
+            if isinstance(um, dict):
+                um = json.dumps(um, ensure_ascii=False)
+            elif not um:
+                um = "{}"
             cur = conn.execute(
                 """
                 UPDATE properties
-                SET is_favorite = ?, is_hidden = ?, notes = ?
+                SET is_favorite = ?, is_hidden = ?, notes = ?, user_meta_json = ?
                 WHERE portal = ? AND external_id = ?
                 """,
                 (
                     1 if p.get("is_favorite") else 0,
                     1 if p.get("is_hidden") else 0,
                     str(p.get("notes") or ""),
+                    str(um),
                     p.get("portal"),
                     p.get("external_id"),
                 ),

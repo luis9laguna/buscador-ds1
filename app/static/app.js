@@ -396,11 +396,12 @@ function updateActiveFiltersBadge() {
   if ($("fCondition").value !== "todas") count++;
   if ($("fMetro").value !== "todas") count++;
   if ($("fPortal").value !== "todos") count++;
+  if ($("fStatus") && $("fStatus").value) count++;
   ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((id) => {
     if ($(id).value.trim()) count++;
   });
-  ["fAuctions", "fFavs", "fDrops"].forEach((id) => {
-    if ($(id).checked) count++;
+  ["fAuctions", "fFavs", "fDrops", "fAcceptsDs1"].forEach((id) => {
+    if ($(id) && $(id).checked) count++;
   });
 
   const badge = $("activeFiltersBadge");
@@ -475,6 +476,8 @@ function buildFilterQuery() {
   q.set("exclude_comunas", "estacion-central");
   if ($("fFavs").checked) q.set("only_favorites", "true");
   if ($("fDrops").checked) q.set("only_price_drops", "true");
+  if ($("fStatus") && $("fStatus").value) q.set("status_filter", $("fStatus").value);
+  if ($("fAcceptsDs1") && $("fAcceptsDs1").checked) q.set("only_accepts_ds1", "true");
   return q.toString();
 }
 
@@ -656,27 +659,46 @@ function renderCards(items) {
     "data:image/svg+xml;charset=utf-8," +
     encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" fill="#475569" font-family="sans-serif" font-size="16" text-anchor="middle">Sin foto</text></svg>`);
 
+  const statusLabels = {
+    revisar: "👀 Por revisar",
+    contactado: "📞 Contactado",
+    visita: "🗓️ Visita",
+    gusto: "✅ Me gustó",
+    ofertado: "📝 Ofertado",
+  };
+
   grid.innerHTML = slice.map((p) => {
     const f = p.finance || {};
+    const um = p.user_meta || {};
+    const chk = um.checklist || {};
     const portalBadge = p.portal === "toctoc" ? `<span class="badge badge-toctoc">TOCTOC</span>` : `<span class="badge badge-pi">PI</span>`;
     let condBadge = "";
     if (p.operation === "arriendo") condBadge = `<span class="badge badge-arriendo">Arriendo</span>`;
     else if (p.condition === "proyecto") condBadge = `<span class="badge badge-proyecto">Nuevo -1%</span>`;
     const typeBadge = p.property_type === "casa" ? `<span class="badge badge-casa">Casa</span>` : "";
     const aucBadge = f.is_auction ? `<span class="badge badge-auction">🔨 ${escHtml(f.auction_type || "Remate")}</span>` : "";
+    const newBadge = p.is_new_listing ? `<span class="badge badge-new">🆕 Nuevo</span>` : "";
+    const statusBadge = p.user_status && statusLabels[p.user_status]
+      ? `<span class="badge badge-status st-${escHtml(p.user_status)}">${statusLabels[p.user_status]}</span>`
+      : "";
 
     const surf = p.surface_useful_m2 || p.surface_total_m2;
     const specs = [];
     if (p.bedrooms != null) specs.push(`<span class="spec-chip">${p.bedrooms}D</span>`);
     if (p.bathrooms != null) specs.push(`<span class="spec-chip">${p.bathrooms}B</span>`);
-    if (surf) specs.push(`<span class="spec-chip">${surf} m²</span>`);
-    if (p.parking || f.has_parking) specs.push(`<span class="spec-chip">🚗 ${p.parking || 1}</span>`);
-    if (f.metro_future_l7) {
+    if (surf) specs.push(`<span class="spec-chip">${surf} m²${p.surface_verified ? " ✓" : ""}</span>`);
+    if (p.parking || f.has_parking) specs.push(`<span class="spec-chip">🚗 ${p.parking || 1}${f.parking_verified ? " ✓" : ""}</span>`);
+    if (p.gps_is_approx) {
+      specs.push(`<span class="spec-chip chip-warn" title="Pin genérico de comuna — verificar dirección real">📍 Pin aprox.</span>`);
+    } else if (f.metro_future_l7 && f.metro_source !== "manual") {
       specs.push(`<span class="spec-chip metro-l7">🚆 ${escHtml(f.l7_station || "L7")} · ${f.l7_walk_min}m</span>`);
     } else if (f.metro_station && f.metro_walk_min) {
       const mCls = f.metro_category === "muy_cerca" ? "metro-near" : f.metro_category === "cerca" ? "metro-mid" : "";
-      specs.push(`<span class="spec-chip ${mCls}">🚇 ${escHtml(f.metro_station)} · ${f.metro_walk_min}m</span>`);
+      specs.push(`<span class="spec-chip ${mCls}">🚇 ${escHtml(f.metro_station)} · ${f.metro_walk_min}m${f.metro_source === "manual" ? " ✓" : ""}</span>`);
     }
+    if (p.is_negotiable && p.negotiable_label) specs.push(`<span class="spec-chip chip-neg">⏳ ${escHtml(p.negotiable_label)}</span>`);
+    if (chk.accepts_ds1) specs.push(`<span class="spec-chip chip-ok">✅ DS1</span>`);
+    if (chk.direct_owner) specs.push(`<span class="spec-chip chip-ok">🤝 Directo</span>`);
     if (p.duplicate_count > 1) specs.push(`<span class="spec-chip">🔗 ${p.duplicate_count} avisos</span>`);
 
     let ds1Html = "";
@@ -709,7 +731,7 @@ function renderCards(items) {
           <img src="${escHtml(p.image_url || placeholderImg)}" alt="" loading="lazy" onerror="this.src='${placeholderImg}'" />
           <div class="card-badges">
             <div class="badge-stack">
-              <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}</div>
+              <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}${newBadge}${statusBadge}</div>
               <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">${p.opportunity_score} pts ⓘ</button>
             </div>
             <button type="button" class="card-close-btn" onclick="hideProperty(${p.id})" title="Tachar / descartar">✕</button>
@@ -800,25 +822,54 @@ window.openDetailModal = async function (id) {
   const p = state.items.find((x) => x.id === id);
   if (!p) return;
   const f = p.finance || {};
+  const um = p.user_meta || { status: "", overrides: {}, checklist: {} };
+  const ov = um.overrides || {};
+  const chk = um.checklist || {};
+
   state.activeModalPropId = id;
   $("modalTitle").textContent = p.title;
   $("modalLink").href = p.url;
   $("modalMaps").href = f.google_maps_url || "#";
   $("modalWhatsapp").href = buildWhatsappUrl(p);
   $("modalNotes").value = p.notes || "";
-  $("modalMeta").innerHTML = `<p class="muted"><strong>${escHtml(p.portal.toUpperCase())}</strong> · ${escHtml(p.comuna)} · ${fmtUF(p.price_uf, 0)} (${fmtCLP(p.price_clp)}) · Visto: ${fmtDate(p.first_seen_at)}</p>`;
+  $("modalStatus").value = um.status || "";
+  $("chkAcceptsDs1").checked = !!chk.accepts_ds1;
+  $("chkNoGhetto").checked = !!chk.no_ghetto;
+  $("chkGoodLight").checked = !!chk.good_light;
+  $("chkDocsOk").checked = !!chk.docs_ok;
+  $("chkDirectOwner").checked = !!(chk.direct_owner || ov.direct_owner);
+
+  $("ovParking").value = (ov.parking !== undefined && ov.parking !== null && ov.parking !== "") ? String(ov.parking) : "";
+  $("ovSurface").value = (ov.surface_m2 !== undefined && ov.surface_m2 !== null) ? String(ov.surface_m2) : "";
+  $("ovGgcc").value = (ov.ggcc_clp !== undefined && ov.ggcc_clp !== null) ? String(ov.ggcc_clp) : "";
+  $("ovMetroM").value = (ov.metro_distance_m !== undefined && ov.metro_distance_m !== null) ? String(ov.metro_distance_m) : "";
+  const activeOvCount = [ov.parking, ov.surface_m2, ov.ggcc_clp, ov.metro_distance_m].filter((v) => v !== undefined && v !== null && v !== "").length;
+  $("overrideBadge").textContent = activeOvCount ? `(${activeOvCount} activo${activeOvCount > 1 ? "s" : ""})` : "";
+  $("modalOverridesDetails").open = activeOvCount > 0;
+
+  $("modalMeta").innerHTML = `<p class="muted"><strong>${escHtml(p.portal.toUpperCase())}</strong> · ${escHtml(p.comuna)} · ${fmtUF(p.price_uf, 0)} (${fmtCLP(p.price_clp)}) · Visto: ${fmtDate(p.first_seen_at)}${p.is_negotiable && p.negotiable_label ? ` · <strong>⏳ ${escHtml(p.negotiable_label)}</strong>` : ""}</p>`;
 
   if (f.applicable) {
     $("modalFinanceDetail").classList.remove("hidden");
+    const ggccLabel = p.property_type === "casa"
+      ? "Casa sin GGCC"
+      : `Con GGCC ${f.ggcc_is_verified ? "verificados ✓" : "est."} (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`;
+    const brokerTxt = f.is_direct_owner
+      ? `<strong>$0 (Dueño directo ✓)</strong>`
+      : `<strong>${fmtCLP(f.broker_fee_clp)}</strong> <span class="muted">(2%+IVA)</span>`;
     $("modalFinanceDetail").innerHTML = `
       <div><strong>${escHtml(f.subsidy_label)}</strong> — ${escHtml(f.subsidy_formula || "")}</div>
       <div>Pie (${fmtUF(f.savings_uf, 0)}) + Subsidio (${fmtUF(f.subsidy_uf, 1)}) = <strong>${fmtUF(f.total_down_uf, 1)}</strong> · Crédito: <strong>${fmtUF(f.loan_uf, 1)}</strong> (${f.ltv_pct}%)</div>
       <div>Dividendo est.: <strong>${fmtCLP(f.dividend_clp)}/mes</strong> (${f.interest_rate_pct}% a ${f.loan_years}a)</div>
-      <div>${p.property_type === "casa" ? "Casa sin GGCC" : `Con GGCC est. (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`}</div>
+      <div>${ggccLabel}</div>
       ${p.estimated_rent_clp ? `<div>Arriendo seguro zona: <strong>${fmtCLP(p.estimated_rent_clp)}/mes</strong> (${escHtml(p.estimated_rent_source || "")})</div>` : ""}
+      <div class="cash-today-box">
+        💵 <strong>Efectivo real necesario hoy:</strong><br>
+        • Extra líquido (Gastos op. ~30 UF ${fmtCLP(f.op_costs_clp)} + Corredora ${brokerTxt}): <strong>${fmtCLP(f.extra_cash_with_broker_clp)}</strong><br>
+        • Total con tu ahorro (${fmtUF(f.savings_uf, 0)} ≈ ${fmtCLP(f.savings_clp)}): <strong>${fmtCLP(f.total_cash_today_clp)}</strong>
+      </div>
       <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);">
         💼 <strong>Renta líquida banco aprox. (4×):</strong> ${fmtCLP(f.min_income_clp)}/mes<br>
-        🧾 <strong>Gastos op. (~30 UF):</strong> ${fmtCLP(f.op_costs_clp)} · <strong>Corredora (2%+IVA):</strong> ${fmtCLP(f.broker_fee_clp)} <span class="muted">($0 dueño directo)</span><br>
         🚇 ${escHtml(f.metro_label || "Sin GPS")}${f.metro_future_l7 ? ` · <strong>🚆 ${escHtml(f.metro_future_l7)}</strong>` : ""}<br>
         🏢 ${escHtml(f.density_label || "")}${f.space_label ? ` · ${escHtml(f.space_label)}` : ""}
       </div>
@@ -990,9 +1041,9 @@ function wireEvents() {
 
   // Filtros reactivos
   const filterIds = [
-    "fOperation", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fSort",
+    "fOperation", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fStatus", "fSort",
     "fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch",
-    "fMeetsPlan", "fDedupe", "fAuctions", "fFavs", "fDrops",
+    "fMeetsPlan", "fDedupe", "fAuctions", "fFavs", "fDrops", "fAcceptsDs1",
   ];
   let debounce = null;
   filterIds.forEach((id) => {
@@ -1013,11 +1064,12 @@ function wireEvents() {
     $("fType").value = "todos";
     $("fPortal").value = "todos";
     $("fMetro").value = "todas";
+    $("fStatus").value = "";
     $("fSort").value = "score_desc";
     ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((i) => ($(i).value = ""));
     $("fMeetsPlan").checked = true;
     $("fDedupe").checked = true;
-    ["fAuctions", "fFavs", "fDrops"].forEach((i) => ($(i).checked = false));
+    ["fAuctions", "fFavs", "fDrops", "fAcceptsDs1"].forEach((i) => ($(i).checked = false));
     loadProperties();
   };
   $("btnResetFilters").addEventListener("click", resetAll);
@@ -1038,15 +1090,41 @@ function wireEvents() {
     }
   });
 
+  $("btnClearOverrides").addEventListener("click", () => {
+    $("ovParking").value = "";
+    $("ovSurface").value = "";
+    $("ovGgcc").value = "";
+    $("ovMetroM").value = "";
+  });
+
   $("btnSaveNotes").addEventListener("click", async () => {
     if (!state.activeModalPropId) return;
+    const overrides = {};
+    if ($("ovParking").value !== "") overrides.parking = Number($("ovParking").value);
+    if ($("ovSurface").value !== "") overrides.surface_m2 = Number($("ovSurface").value);
+    if ($("ovGgcc").value !== "") overrides.ggcc_clp = Number($("ovGgcc").value);
+    if ($("ovMetroM").value !== "") overrides.metro_distance_m = Number($("ovMetroM").value);
+    if ($("chkDirectOwner").checked) overrides.direct_owner = true;
+
+    const user_meta = {
+      status: $("modalStatus").value || "",
+      checklist: {
+        accepts_ds1: $("chkAcceptsDs1").checked,
+        no_ghetto: $("chkNoGhetto").checked,
+        good_light: $("chkGoodLight").checked,
+        docs_ok: $("chkDocsOk").checked,
+        direct_owner: $("chkDirectOwner").checked,
+      },
+      overrides,
+    };
+
     await fetch(`/api/properties/${state.activeModalPropId}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notes: $("modalNotes").value }),
+      body: JSON.stringify({ notes: $("modalNotes").value, user_meta }),
     });
     closeModal("detailModal");
     await loadProperties();
-    showToast("📝 Nota guardada");
+    showToast("✅ Ficha actualizada y recalculada");
   });
 
   $("btnUploadBackup").addEventListener("click", async () => {

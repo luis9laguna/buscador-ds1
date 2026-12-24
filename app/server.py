@@ -97,6 +97,7 @@ class PropertyUpdateRequest(BaseModel):
     is_favorite: bool | None = None
     is_hidden: bool | None = None
     notes: str | None = None
+    user_meta: dict[str, Any] | None = None
 
 
 class ProfileSaveRequest(BaseModel):
@@ -292,6 +293,8 @@ def api_list_properties(
     min_surface: float | None = None,
     require_parking: bool = False,
     search_text: str = "",
+    status_filter: str = "",
+    only_accepts_ds1: bool = False,
     sort_by: str = "score_desc",
 ) -> dict[str, Any]:
     slug_list = [s.strip() for s in comuna_slugs.split(",") if s.strip()] if comuna_slugs else []
@@ -329,6 +332,8 @@ def api_list_properties(
         max_dividend_clp=max_dividend_clp,
         exclude_comunas=excl_list,
         deduplicate=deduplicate,
+        status_filter=status_filter,
+        only_accepts_ds1=only_accepts_ds1,
     )
     ordered = analytics.sort_properties(filtered, sort_by)
     return {
@@ -352,6 +357,7 @@ def api_update_property(property_id: int, body: PropertyUpdateRequest) -> dict[s
         is_favorite=body.is_favorite,
         is_hidden=body.is_hidden,
         notes=body.notes,
+        user_meta=body.user_meta,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Propiedad no encontrada")
@@ -383,6 +389,8 @@ def api_export_excel(
     min_surface: float | None = None,
     require_parking: bool = False,
     search_text: str = "",
+    status_filter: str = "",
+    only_accepts_ds1: bool = False,
     sort_by: str = "score_desc",
 ) -> Response:
     data = api_list_properties(
@@ -408,6 +416,8 @@ def api_export_excel(
         min_surface=min_surface,
         require_parking=require_parking,
         search_text=search_text,
+        status_filter=status_filter,
+        only_accepts_ds1=only_accepts_ds1,
         sort_by=sort_by,
     )
     xlsx_bytes = exporter.export_to_xlsx_bytes(data["items"])
