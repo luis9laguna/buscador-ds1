@@ -79,6 +79,7 @@ class ScrapeRequest(BaseModel):
     portals: list[str] = Field(default_factory=lambda: ["toctoc", "portalinmobiliario"])
     include_rent_comparison: bool = True
     max_pages_pi: int = Field(default=2, ge=1, le=5)
+    pi_ds1_filter: bool = True
     headless: bool = False
 
 

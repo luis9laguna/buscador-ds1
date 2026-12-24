@@ -103,6 +103,7 @@ class ScrapeManager:
         portals = list(params.get("portals") or ["toctoc"])
         include_rent = bool(params.get("include_rent_comparison", True)) and operation == "venta"
         max_pages_pi = int(params.get("max_pages_pi") or 2)
+        pi_ds1_filter = bool(params.get("pi_ds1_filter", True))
         headless = True if CLOUD_MODE else bool(params.get("headless", False))
 
         if "portalinmobiliario" in portals and not PLAYWRIGHT_AVAILABLE:
@@ -219,6 +220,11 @@ class ScrapeManager:
                                 )
                             else:
                                 pages_to_fetch = 1 if task.get("is_benchmark") else max_pages_pi
+                                apply_pi_ds1 = (
+                                    pi_ds1_filter
+                                    and not task.get("is_benchmark")
+                                    and task["operation"] == "venta"
+                                )
                                 items = scrape_portalinmobiliario(
                                     page=page,
                                     comuna=task["comuna"]["slug"],
@@ -228,6 +234,9 @@ class ScrapeManager:
                                     max_pages=pages_to_fetch,
                                     uf_clp=uf_clp,
                                     controller=ctrl,
+                                    bedrooms_filter=3 if apply_pi_ds1 else None,
+                                    sort_price_asc=apply_pi_ds1,
+                                    require_parking=apply_pi_ds1,
                                 )
                             _save_items(items, idx)
                     finally:

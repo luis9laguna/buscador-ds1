@@ -679,6 +679,7 @@ function getCurrentScrapeParams() {
     portals: portals.length ? portals : ["toctoc"],
     include_rent_comparison: $("chkRentCompare").checked,
     max_pages_pi: Math.max(1, Math.min(5, Number($("maxPagesPi").value) || 2)),
+    pi_ds1_filter: $("chkPiDs1Filter").checked,
     headless: !$("chkVisibleBrowser").checked,
   };
 }

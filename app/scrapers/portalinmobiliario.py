@@ -22,22 +22,39 @@ def build_pi_url(
     condition: str,
     comuna_info: dict[str, str],
     page_num: int = 1,
+    bedrooms_filter: int | None = None,
+    sort_price_asc: bool = False,
+    require_parking: bool = False,
 ) -> str:
     op = "arriendo" if operation == "arriendo" else "venta"
     p_type = "casa" if property_type == "casa" else "departamento"
     location = f"{comuna_info['slug']}-{comuna_info['region_pi']}"
 
-    cond_segment = ""
+    segments = [op, p_type]
     if op == "venta":
         if condition == "usado":
-            cond_segment = "/propiedades-usadas"
+            segments.append("propiedades-usadas")
         elif condition == "proyecto":
-            cond_segment = "/propiedades-nuevas"
+            segments.append("propiedades-nuevas")
+        if bedrooms_filter and bedrooms_filter >= 1:
+            segments.append(f"{bedrooms_filter}-dormitorios")
+    segments.append(location)
 
-    base = f"https://www.portalinmobiliario.com/{op}/{p_type}{cond_segment}/{location}"
+    modifiers: list[str] = []
     if page_num > 1:
         offset = (page_num - 1) * 48 + 1
-        return f"{base}/_Desde_{offset}"
+        modifiers.append(f"Desde_{offset}")
+    if op == "venta":
+        if sort_price_asc:
+            modifiers.append("OrderId_PRICE")
+        if sort_price_asc or require_parking:
+            modifiers.append("NoIndex_True")
+        if require_parking:
+            modifiers.append("Cocheras_1")
+
+    base = "https://www.portalinmobiliario.com/" + "/".join(segments)
+    if modifiers:
+        return f"{base}/_{'_'.join(modifiers)}"
     return base
 
 
@@ -84,6 +101,8 @@ def _parse_pi_card(
     property_type: str,
     requested_condition: str,
     uf_clp: float,
+    assumed_bedrooms: int | None = None,
+    assumed_parking: bool = False,
 ) -> dict[str, Any] | None:
     href = (raw.get("href") or "").split("#")[0].split("?")[0].strip()
     if not href:
@@ -187,6 +206,10 @@ def _parse_pi_card(
     # Detectar pistas de estacionamiento/bodega en título o ubicación
     hint_text = f"{title} {location}".lower()
     parking = 1 if re.search(r"estacionamiento|estac\.?|est\.?\s*y\s*bod", hint_text) else None
+    if assumed_parking:
+        parking = max(parking or 0, 1)
+    if bedrooms is None and assumed_bedrooms:
+        bedrooms = assumed_bedrooms
     storage = 1 if re.search(r"bodega|\bbd\.?\b|\bbod\.?\b", hint_text) else None
 
     return {
@@ -224,6 +247,9 @@ def scrape_portalinmobiliario(
     max_pages: int = 2,
     uf_clp: float = 39500.0,
     controller: ScrapeController | None = None,
+    bedrooms_filter: int | None = None,
+    sort_price_asc: bool = False,
+    require_parking: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Extrae ofertas desde Portal Inmobiliario respetando pausas corteses.
@@ -235,12 +261,35 @@ def scrape_portalinmobiliario(
     collected: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
+    use_beds = bedrooms_filter if operation == "venta" else None
+    use_sort = sort_price_asc if operation == "venta" else False
+    use_park = require_parking if operation == "venta" else False
+    filter_tag = ""
+    if use_beds or use_sort or use_park:
+        parts = []
+        if use_beds:
+            parts.append(f"{use_beds}D")
+        if use_park:
+            parts.append("1+estac")
+        if use_sort:
+            parts.append("menor→mayor")
+        filter_tag = f" [{' · '.join(parts)}]"
+
     for page_num in range(1, max(1, max_pages) + 1):
         ctrl.check_cancelled()
-        url = build_pi_url(operation, property_type, condition, comuna_info, page_num=page_num)
+        url = build_pi_url(
+            operation,
+            property_type,
+            condition,
+            comuna_info,
+            page_num=page_num,
+            bedrooms_filter=use_beds,
+            sort_price_asc=use_sort,
+            require_parking=use_park,
+        )
         ctrl.log(
             f"Portal Inmobiliario -> Página {page_num}/{max_pages} "
-            f"({operation} {property_type} {condition if operation == 'venta' else ''} en {comuna_info['name']})..."
+            f"({operation} {property_type} {condition if operation == 'venta' else ''} en {comuna_info['name']}{filter_tag})..."
         )
 
         try:
@@ -288,7 +337,16 @@ def scrape_portalinmobiliario(
 
         page_added = 0
         for raw in raw_cards:
-            parsed = _parse_pi_card(raw, comuna_info, operation, property_type, condition, uf_clp)
+            parsed = _parse_pi_card(
+                raw,
+                comuna_info,
+                operation,
+                property_type,
+                condition,
+                uf_clp,
+                assumed_bedrooms=use_beds,
+                assumed_parking=use_park,
+            )
             if not parsed:
                 continue
             if parsed["external_id"] in seen_ids:
