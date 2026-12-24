@@ -78,8 +78,6 @@ function applyFinanceConfigToUI(cfg) {
   state.financeConfig = cfg;
   $("finSavingsUf").value = cfg.savings_uf ?? 200;
   $("finSubsidyMode").value = cfg.subsidy_mode ?? "auto";
-  $("finT3Sub").value = cfg.t3_subsidy_uf ?? 250;
-  $("finT4Sub").value = cfg.t4_subsidy_uf ?? 400;
   $("finRateUsed").value = cfg.rate_used_pct ?? 4.5;
   $("finNewDiscount").value = cfg.new_rate_discount_pct ?? 1.0;
   $("finYears").value = String(cfg.loan_years ?? 30);
@@ -87,11 +85,9 @@ function applyFinanceConfigToUI(cfg) {
   $("finIdealDivDepto").value = cfg.ideal_dividend_depto_clp ?? 350000;
   $("finMaxDivCasa").value = cfg.max_dividend_casa_clp ?? 470000;
   $("finMinPriceUf").value = cfg.min_price_uf ?? 1400;
-  $("finMaxMetroM").value = cfg.max_metro_distance_m ?? 2500;
+  $("finL7MaxM").value = cfg.l7_max_distance_m ?? 800;
   $("finAllow2dT2").checked = cfg.allow_2d_under_t2 !== false;
   $("finExcludeBlocks").checked = cfg.exclude_blocks !== false;
-  $("finMaipuMetro").checked = cfg.maipu_require_metro !== false;
-  $("finInsurance").checked = cfg.include_insurance !== false;
   $("finParkingStrict").checked = !!cfg.require_parking_strict;
 }
 
@@ -99,20 +95,20 @@ function readFinanceConfigFromUI() {
   return {
     savings_uf: Number($("finSavingsUf").value) || 200,
     subsidy_mode: $("finSubsidyMode").value || "auto",
-    t3_subsidy_uf: Number($("finT3Sub").value) || 250,
-    t4_subsidy_uf: Number($("finT4Sub").value) || 400,
+    t3_subsidy_uf: 250,
+    t4_subsidy_uf: 400,
     rate_used_pct: Number($("finRateUsed").value) || 4.5,
     new_rate_discount_pct: Number($("finNewDiscount").value) || 1.0,
     loan_years: Number($("finYears").value) || 30,
+    include_insurance: false,
     max_dividend_depto_clp: Number($("finMaxDivDepto").value) || 400000,
     ideal_dividend_depto_clp: Number($("finIdealDivDepto").value) || 350000,
     max_dividend_casa_clp: Number($("finMaxDivCasa").value) || 470000,
     min_price_uf: Number($("finMinPriceUf").value) || 1400,
-    max_metro_distance_m: Number($("finMaxMetroM").value) || 2500,
+    l7_max_distance_m: Number($("finL7MaxM").value) || 800,
+    maipu_require_metro: false,
     allow_2d_under_t2: $("finAllow2dT2").checked,
     exclude_blocks: $("finExcludeBlocks").checked,
-    maipu_require_metro: $("finMaipuMetro").checked,
-    include_insurance: $("finInsurance").checked,
     require_parking_strict: $("finParkingStrict").checked,
   };
 }
@@ -591,7 +587,7 @@ window.openDetailModal = async function (id) {
     $("modalFinanceDetail").innerHTML = `
       <div><strong>${escHtml(f.subsidy_label)}</strong> — ${escHtml(f.subsidy_formula || "")}</div>
       <div>Pie (${fmtUF(f.savings_uf, 0)}) + Subsidio (${fmtUF(f.subsidy_uf, 1)}) = <strong>${fmtUF(f.total_down_uf, 1)}</strong> · Crédito: <strong>${fmtUF(f.loan_uf, 1)}</strong> (${f.ltv_pct}%)</div>
-      <div>Dividendo est.: <strong>${fmtCLP(f.dividend_clp)}/mes</strong> (${f.interest_rate_pct}% a ${f.loan_years}a · base ${fmtCLP(f.dividend_base_clp)})</div>
+      <div>Dividendo est.: <strong>${fmtCLP(f.dividend_clp)}/mes</strong> (${f.interest_rate_pct}% a ${f.loan_years}a)</div>
       <div>${p.property_type === "casa" ? "Casa sin GGCC" : `Con GGCC est. (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`}</div>
       ${p.estimated_rent_clp ? `<div>Arriendo seguro zona: <strong>${fmtCLP(p.estimated_rent_clp)}/mes</strong> (${escHtml(p.estimated_rent_source || "")})</div>` : ""}
       <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);">
@@ -605,8 +601,11 @@ window.openDetailModal = async function (id) {
     $("modalFinanceDetail").classList.add("hidden");
   }
 
+  const breakdownHtml = (p.score_breakdown || []).length
+    ? `<div class="modal-finance"><strong>⭐ Desglose puntaje (${p.opportunity_score}/100):</strong><br>${p.score_breakdown.map((s) => `• ${escHtml(s)}`).join("<br>")}</div>`
+    : "";
   const warns = (f.plan_warnings || []).map((w) => `<div class="note-mini">⚠️ ${escHtml(w)}</div>`).join("");
-  $("modalHighlights").innerHTML = warns;
+  $("modalHighlights").innerHTML = breakdownHtml + warns;
 
   const hdata = await (await fetch(`/api/properties/${id}/history`)).json();
   const hist = hdata.history || [];

@@ -112,7 +112,7 @@ class FinanceConfigRequest(BaseModel):
     rate_used_pct: float = 4.5
     new_rate_discount_pct: float = 1.0
     loan_years: int = 30
-    include_insurance: bool = True
+    include_insurance: bool = False
     max_dividend_depto_clp: float = 400000.0
     ideal_dividend_depto_clp: float = 350000.0
     max_dividend_casa_clp: float = 470000.0
@@ -122,8 +122,8 @@ class FinanceConfigRequest(BaseModel):
     allow_2d_under_t2: bool = True
     require_parking_strict: bool = False
     exclude_blocks: bool = True
-    maipu_require_metro: bool = True
-    max_metro_distance_m: int = 2500
+    maipu_require_metro: bool = False
+    l7_max_distance_m: int = 800
 
 
 @app.get("/healthz")

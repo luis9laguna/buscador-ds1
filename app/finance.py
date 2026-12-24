@@ -25,19 +25,18 @@ class FinanceConfig:
     t2_min_uf: float = 250.0
     t2_cap_uf: float = 550.0
 
-    # DS1 Tramo 3 (zona regular, hasta 2.200 UF): 250 UF en tramo superior (piso fórmula 850 - 0.375*P)
+    # DS1 Tramo 3 (siempre 250 UF en tramo superior) y Tramo 4 (siempre 400 UF)
     t3_max_uf: float = 2200.0
     t3_subsidy_uf: float = 250.0
 
-    # DS1 Tramo 4 (viviendas sobre 2.200 UF hasta 4.000 UF, ahorro 200 UF): ~400 UF
     t4_max_uf: float = 4000.0
     t4_subsidy_uf: float = 400.0
 
-    # Crédito hipotecario
+    # Crédito hipotecario (la tasa ingresada ya contempla seguros / CAE)
     rate_used_pct: float = 4.5
     new_rate_discount_pct: float = 1.0  # Ley 21.748 / 21.836: ~1 punto menos para vivienda nueva hasta 6.000 UF
     loan_years: int = 30
-    include_insurance: bool = True  # +5.5% aprox. seguros desgravamen + incendio/sismo
+    include_insurance: bool = False  # Tasa ya incluye seguros
 
     # Topes de dividendo mensual en CLP
     max_dividend_depto_clp: float = 400000.0
@@ -49,10 +48,10 @@ class FinanceConfig:
     min_price_uf: float = 1400.0  # Bajo 1.400 UF suele haber mucha propiedad deteriorada o block
     min_bedrooms_default: int = 3
     allow_2d_under_t2: bool = True  # Permite 2D solo si entra en DS1 Tramo 2 (<= 1.600 UF)
-    require_parking_strict: bool = False  # Si False, permite avisos sin dato y alerta revisar ficha
+    require_parking_strict: bool = False
     exclude_blocks: bool = True  # Excluir blocks / vivienda social / propiedades muy deterioradas
-    maipu_require_metro: bool = True  # En Maipú exige cercanía al Metro (<= 1,2 km)
-    max_metro_distance_m: int = 2500  # Evita sectores demasiado periféricos (> 2,5 km de L1-L6 y L7)
+    maipu_require_metro: bool = False  # Sin restricción especial en Maipú
+    l7_max_distance_m: int = 800  # Máximo 800 m para considerar atractiva la Próxima Línea 7
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -187,7 +186,7 @@ def compute_monthly_dividend_uf(loan_uf: float, annual_rate_pct: float, years: i
     return round(loan_uf * factor, 3)
 
 
-def analyze_building_and_space(prop: dict[str, Any]) -> dict[str, Any]:
+def analyze_building_and_space(prop: dict[str, Any], l7_max_distance_m: int = 800) -> dict[str, Any]:
     """
     Entrega pistas transparentes sobre tamaño por dormitorio y riesgo de torre masiva ('gueto vertical'),
     junto con un link directo a Google Maps para inspección visual rápida.
@@ -264,7 +263,7 @@ def analyze_building_and_space(prop: dict[str, Any]) -> dict[str, Any]:
         query = f"{addr}, {comuna}, Chile".strip(", ")
         maps_url = f"https://www.google.com/maps/search/?api=1&query={quote_plus(query)}"
 
-    metro_info = evaluate_metro_proximity(lat, lng, text_hint=text)
+    metro_info = evaluate_metro_proximity(lat, lng, text_hint=text, l7_max_m=l7_max_distance_m)
 
     # Detector de Remate / 1a Toma / Activo Bancario / Solo Contado
     is_auction = False
@@ -312,7 +311,7 @@ def evaluate_property_finance(
     estimated_rent_clp: float | None = None,
 ) -> dict[str, Any]:
     """Evalúa subsidio DS1, crédito hipotecario, dividendo mensual y calce con el plan del usuario."""
-    space_info = analyze_building_and_space(prop)
+    space_info = analyze_building_and_space(prop, l7_max_distance_m=cfg.l7_max_distance_m)
 
     if (prop.get("operation") or "venta") != "venta" or not prop.get("price_uf"):
         return {
@@ -348,12 +347,11 @@ def evaluate_property_finance(
     has_rate_subsidy = is_new and price_uf <= 6000.0
     rate_pct = round(max(1.5, cfg.rate_used_pct - (cfg.new_rate_discount_pct if has_rate_subsidy else 0.0)), 2)
 
-    # 3. Dividendo mensual
+    # 3. Dividendo mensual (tasa ingresada ya considera seguros / CAE)
     div_base_uf = compute_monthly_dividend_uf(loan_uf, rate_pct, cfg.loan_years)
-    insurance_uf = round(div_base_uf * 0.055, 3) if (cfg.include_insurance and loan_uf > 0) else 0.0
-    div_total_uf = round(div_base_uf + insurance_uf, 2)
+    div_total_uf = round(div_base_uf, 2)
     div_base_clp = round(div_base_uf * uf_clp)
-    div_total_clp = round(div_total_uf * uf_clp)
+    div_total_clp = div_base_clp
 
     # 4. Topes de dividendo (casa vs departamento)
     div_limit_clp = cfg.max_dividend_casa_clp if p_type == "casa" else cfg.max_dividend_depto_clp
@@ -386,27 +384,12 @@ def evaluate_property_finance(
     meets_tramo = sub["code"] not in ("out_of_tramo",)
     meets_min_price = price_uf >= cfg.min_price_uf
     meets_quality = not (cfg.exclude_blocks and space_info.get("is_block_or_fixer"))
-    meets_location = True
 
     if not meets_min_price:
         plan_warnings.append(f"Bajo tu piso de {cfg.min_price_uf:.0f} UF (suele ser propiedad muy deteriorada)")
 
     if not meets_quality:
         plan_warnings.append(space_info.get("block_reason") or "Descartado por block / para remodelar")
-
-    # Reglas de ubicación: Maipú exige cerca del Metro (<= 1,2 km); resto evita periferia extrema (> max_metro_distance_m)
-    comuna_slug = (prop.get("comuna_slug") or "").lower()
-    eff_metro_m = space_info.get("metro_effective_distance_m")
-    eff_metro_cat = space_info.get("metro_category")
-    if cfg.maipu_require_metro and comuna_slug == "maipu":
-        if eff_metro_cat not in ("muy_cerca", "cerca"):
-            meets_location = False
-            plan_warnings.append("Maipú lejos del Metro (> 1,2 km): descartado por tu regla de Maipú cerca del Metro")
-    elif cfg.max_metro_distance_m > 0 and eff_metro_m is not None and eff_metro_m > cfg.max_metro_distance_m:
-        meets_location = False
-        plan_warnings.append(
-            f"Muy periférica ({eff_metro_m / 1000:.1f} km del Metro / L7, límite {cfg.max_metro_distance_m / 1000:.1f} km)"
-        )
 
     # Regla de dormitorios: 3D normal, pero permite 2D si entra en DS1 Tramo 2 (<= 1.600 UF)
     if beds is None:
@@ -465,7 +448,6 @@ def evaluate_property_finance(
         meets_tramo
         and meets_min_price
         and meets_quality
-        and meets_location
         and meets_bedrooms
         and meets_bathrooms
         and meets_parking

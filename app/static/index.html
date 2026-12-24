@@ -122,7 +122,7 @@
             <input type="checkbox" id="fMeetsPlan" checked />
             <div>
               <strong>🎯 Solo Mi Plan DS1</strong>
-              <div class="hint">≥1.400 UF · sin blocks · Maipú cerca Metro · 3D+ (o 2D ≤1.600 UF) · dentro de tu tope de dividendo</div>
+              <div class="hint">≥1.400 UF · sin blocks · 3D+ (o 2D ≤1.600 UF) · dentro de tu tope de dividendo</div>
             </div>
           </label>
           <label class="check-box">
@@ -193,11 +193,10 @@
             <select id="fMetro" class="input">
               <option value="todas" selected>Ambas (cerca y lejos)</option>
               <option value="muy_cerca">🚇 Muy cerca — Hoy o Próxima L7 (≤ 800 m)</option>
-              <option value="cerca">🚇 Cerca — Hoy o Próxima L7 (≤ 1,2 km)</option>
+              <option value="cerca">🚇 Cerca — Hoy (≤ 1,2 km) o Próxima L7 (≤ 800 m)</option>
               <option value="solo_l7_muy_cerca">🚆 Solo Próxima Línea 7 (≤ 800 m)</option>
-              <option value="solo_l7">🚆 Solo Próxima Línea 7 (≤ 1,2 km)</option>
               <option value="solo_actual">🚇 Solo Metro operativo hoy L1–L6 (≤ 1,2 km)</option>
-              <option value="lejos">🚌 Lejos de todo Metro (&gt; 1,2 km)</option>
+              <option value="lejos">🚌 Lejos de todo Metro</option>
             </select>
           </div>
           <div class="field">
@@ -253,7 +252,7 @@
         <button class="btn-icon" data-close="financeModal">✕</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Estos parámetros calculan el subsidio DS1, crédito hipotecario y dividendo mensual de cada propiedad (no ejecuta búsquedas en internet).</p>
+        <p class="muted">DS1 Tramo 2: <code>850 − 0,375×P</code> · Tramo 3 fijo: <code>250 UF</code> · Tramo 4 fijo: <code>400 UF</code>. La tasa ingresada ya contempla seguros.</p>
         <div class="form-grid-2">
           <div class="field">
             <label>Tu ahorro / pie (UF)</label>
@@ -270,15 +269,7 @@
             </select>
           </div>
           <div class="field">
-            <label>Subsidio Tramo 3 (UF)</label>
-            <input type="number" id="finT3Sub" class="input" value="250" min="0" max="550" step="5" />
-          </div>
-          <div class="field">
-            <label>Subsidio Tramo 4 (UF)</label>
-            <input type="number" id="finT4Sub" class="input" value="400" min="0" max="600" step="10" />
-          </div>
-          <div class="field">
-            <label>Tasa usada (% anual)</label>
+            <label>Tasa usada (% inc. seguros)</label>
             <input type="number" id="finRateUsed" class="input" value="4.5" min="1" max="10" step="0.1" />
           </div>
           <div class="field">
@@ -310,16 +301,14 @@
             <input type="number" id="finMaxDivCasa" class="input" value="470000" step="10000" />
           </div>
           <div class="field">
-            <label>Dist. máx. Metro/L7 (m)</label>
-            <input type="number" id="finMaxMetroM" class="input" value="2500" step="100" />
+            <label>Dist. máx. atractivo L7 (m)</label>
+            <input type="number" id="finL7MaxM" class="input" value="800" step="50" />
           </div>
         </div>
 
         <div class="checks-stack">
           <label class="check-box"><input type="checkbox" id="finAllow2dT2" checked /> <span>Permitir 2D solo si ≤ 1.600 UF (T2), si no exigir 3D+</span></label>
           <label class="check-box"><input type="checkbox" id="finExcludeBlocks" checked /> <span>Evitar blocks / para remodelar</span></label>
-          <label class="check-box"><input type="checkbox" id="finMaipuMetro" checked /> <span>Maipú solo cerca del Metro (≤ 1,2 km)</span></label>
-          <label class="check-box"><input type="checkbox" id="finInsurance" checked /> <span>Incluir seguros hipotecarios aprox. (+5,5%)</span></label>
           <label class="check-box"><input type="checkbox" id="finParkingStrict" /> <span>Exigir estacionamiento confirmado en aviso</span></label>
         </div>
 

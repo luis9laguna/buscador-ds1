@@ -199,6 +199,7 @@ def evaluate_metro_proximity(
     lat: float | None,
     lng: float | None,
     text_hint: str = "",
+    l7_max_m: int = 800,
 ) -> dict[str, Any]:
     """
     Calcula distancia peatonal estimada a:
@@ -232,11 +233,11 @@ def evaluate_metro_proximity(
 
         l7_walk_m = int(round(best_l7_d * 1.22)) if best_l7 else None
         l7_walk_min = max(1, int(round(l7_walk_m / 80.0))) if l7_walk_m is not None else None
-        l7_cat = _classify_dist(l7_walk_m) if l7_walk_m is not None else "lejos"
-        l7_near = l7_walk_m is not None and l7_walk_m <= 1200
+        l7_near = l7_walk_m is not None and l7_walk_m <= l7_max_m
+        l7_cat = "muy_cerca" if l7_near else "lejos"
 
-        # Distancia efectiva considerando L1-L6 + Próxima L7
-        eff_walk_m = min(walk_m, l7_walk_m) if l7_walk_m is not None else walk_m
+        # Distancia efectiva considerando L1-L6 + Próxima L7 (solo si L7 está dentro de l7_max_m)
+        eff_walk_m = min(walk_m, l7_walk_m) if (l7_near and l7_walk_m is not None) else walk_m
         eff_cat = _classify_dist(eff_walk_m)
 
         future_l7_label = (

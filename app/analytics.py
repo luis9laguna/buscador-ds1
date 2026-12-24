@@ -164,92 +164,93 @@ def enrich_properties(
             pass
         p["days_tracked"] = days_tracked
 
-        # Puntaje de potencial (0-100) combinando valor de mercado + calce con plan DS1
-        score = 45.0
+        # Puntaje aditivo transparente (0-100) según prioridad exacta del usuario:
+        # 1) 3D + Estacionamiento (hasta 42 pts)
+        # 2) Cercanía al Metro / Próxima L7 <= 800m (hasta 22 pts)
+        # 3) Casa > Departamento (hasta 14 pts)
+        # 4) Precio / Dividendo / UF/m² (hasta 22 pts)
+        score = 0.0
+        score_breakdown: list[str] = []
         highlights: list[str] = []
 
-        if uf_m2_diff_pct is not None:
-            delta_pts = max(-18.0, min(22.0, -uf_m2_diff_pct * 1.1))
-            score += delta_pts
-            if uf_m2_diff_pct <= -12:
-                highlights.append(f"Muy buen precio/m² ({abs(uf_m2_diff_pct):.1f}% bajo la zona)")
-            elif uf_m2_diff_pct <= -5:
-                highlights.append(f"Precio/m² competitivo ({abs(uf_m2_diff_pct):.1f}% bajo la zona)")
-
-        if fin.get("applicable"):
-            if fin.get("meets_plan"):
-                score += 18
-                highlights.append("Cumple tu Plan DS1")
-            if fin.get("is_ideal_dividend"):
-                score += 12
-                highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
-            elif fin.get("within_dividend_limit"):
-                score += 6
-            else:
-                score -= 12
-
-            if fin.get("subsidy_code") == "ds1_t2":
-                score += 10
-                highlights.append(f"Aplica DS1 Tramo 2 ({fin['subsidy_uf']:.0f} UF)")
-            elif fin.get("subsidy_code") == "ds1_t3":
-                score += 5
-            elif fin.get("subsidy_code") == "ds1_t4":
-                score += 4
-
-            if fin.get("has_rate_subsidy"):
-                score += 4
-                highlights.append(f"Tasa nueva {fin['interest_rate_pct']}% (-{cfg.new_rate_discount_pct:.0f} pt)")
-
-            cashflow = fin.get("net_rent_cashflow_clp")
-            if cashflow is not None:
-                if cashflow >= 120000:
-                    score += 10
-                    highlights.append(f"Se paga sola al arrendar (+${cashflow:,.0f}/mes)".replace(",", "."))
-                elif cashflow >= 0:
-                    score += 5
-                    highlights.append(f"Arriendo cubre dividendo (+${cashflow:,.0f}/mes)".replace(",", "."))
-
-            if fin.get("density_flag") == "low":
-                score += 4
-            elif fin.get("density_flag") == "high_risk":
-                score -= 6
-
-            if fin.get("metro_category") == "muy_cerca":
-                score += 7
-                if fin.get("metro_actual_category") == "muy_cerca":
-                    highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
-                elif fin.get("l7_category") == "muy_cerca":
-                    highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
-            elif fin.get("metro_category") == "cerca":
-                score += 4
-            if fin.get("l7_category") in ("muy_cerca", "cerca") and fin.get("metro_actual_category") == "lejos":
-                score += 5
-                highlights.append(f"Plusvalía Próxima {fin['l7_station']} ({fin['l7_walk_min']} min)")
-
-        if gross_yield_pct is not None and gross_yield_pct >= 5.5:
-            score += 6
-            highlights.append(f"Alta rentabilidad ({gross_yield_pct:.2f}% anual)")
-
-        if price_change_pct is not None and price_change_pct <= -2.0:
-            score += min(10.0, abs(price_change_pct) * 1.4)
-            highlights.append(f"Bajó de precio ({price_change_uf:+.0f} UF)")
+        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 42 pts)
+        if beds is not None and int(beds) >= 3:
+            score += 24
+            score_breakdown.append(f"+24 pts: {beds} dormitorios")
+        elif beds == 2 and price_uf is not None and float(price_uf) <= cfg.t2_max_uf:
+            score += 10
+            score_breakdown.append("+10 pts: 2D económico (DS1 Tramo 2)")
+        elif beds == 2:
+            score += 4
+            score_breakdown.append("+4 pts: 2 dormitorios")
 
         if (p.get("parking") or 0) >= 1:
-            score += 5
+            score += 18
+            score_breakdown.append(f"+18 pts: Estacionamiento confirmado ({p['parking']})")
             highlights.append("Estacionamiento confirmado")
+
+        # 2. Cercanía al Metro operativo o Próxima Línea 7 <= 800m (hasta 22 pts)
+        eff_m = fin.get("metro_effective_distance_m")
+        if fin.get("metro_category") == "muy_cerca":
+            score += 22
+            if fin.get("l7_category") == "muy_cerca" and (fin.get("metro_actual_category") != "muy_cerca"):
+                score_breakdown.append(f"+22 pts: Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)")
+                highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
+            else:
+                score_breakdown.append(f"+22 pts: Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)")
+                highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
+        elif fin.get("metro_category") == "cerca":
+            score += 12
+            score_breakdown.append(f"+12 pts: Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)")
+        elif eff_m is not None and eff_m <= 1800:
+            score += 5
+            score_breakdown.append(f"+5 pts: Metro a {eff_m / 1000:.1f} km")
+
+        # 3. Casa suma más que Departamento (hasta 14 pts)
+        if p_type == "casa":
+            score += 14
+            score_breakdown.append("+14 pts: Casa (sin GGCC)")
+            highlights.append("Casa (sin GGCC)")
+        else:
+            score += 4
+            score_breakdown.append("+4 pts: Departamento")
+
+        # 4. Precio / Dividendo / Valor relativo (hasta 22 pts)
+        if fin.get("applicable"):
+            if fin.get("is_ideal_dividend"):
+                score += 14
+                score_breakdown.append(f"+14 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+                highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+            elif fin.get("within_dividend_limit"):
+                score += 9
+                score_breakdown.append(f"+9 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+
+            if fin.get("subsidy_code") == "ds1_t2":
+                score += 4
+                score_breakdown.append(f"+4 pts: DS1 Tramo 2 ({fin['subsidy_uf']:.0f} UF subsidio)")
+
+        if uf_m2_diff_pct is not None:
+            if uf_m2_diff_pct <= -10:
+                score += 4
+                score_breakdown.append(f"+4 pts: Precio/m² {abs(uf_m2_diff_pct):.0f}% bajo la zona")
+                highlights.append(f"{abs(uf_m2_diff_pct):.0f}% bajo la zona")
+            elif uf_m2_diff_pct <= 0:
+                score += 2
+                score_breakdown.append(f"+2 pts: Precio/m² bajo mediana zona")
 
         score_int = max(0, min(100, round(score)))
         p["opportunity_score"] = score_int
+        p["score_breakdown"] = score_breakdown
         p["highlights"] = highlights[:5]
 
         if score_int >= 78:
-            p["opportunity_label"] = "Joyita DS1" if fin.get("meets_plan") else "Alta oportunidad"
-        elif score_int >= 62:
-            p["opportunity_label"] = "Muy interesante"
-        elif score_int >= 45:
-            p["opportunity_label"] = "Evaluar"
+            p["opportunity_label"] = "Top DS1"
+        elif score_int >= 60:
+            p["opportunity_label"] = "Muy buena"
+        elif score_int >= 42:
+            p["opportunity_label"] = "Interesante"
         else:
-            p["opportunity_label"] = "Fuera de rango"
+            p["opportunity_label"] = "Básico"
 
         enriched.append(p)
 
