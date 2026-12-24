@@ -109,7 +109,7 @@ class FinanceConfigRequest(BaseModel):
     t3_subsidy_uf: float = 250.0
     t4_max_uf: float = 4000.0
     t4_subsidy_uf: float = 400.0
-    rate_used_pct: float = 4.5
+    rate_used_pct: float = 5.0
     new_rate_discount_pct: float = 1.0
     loan_years: int = 30
     include_insurance: bool = False

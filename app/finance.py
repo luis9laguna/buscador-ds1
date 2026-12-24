@@ -33,7 +33,7 @@ class FinanceConfig:
     t4_subsidy_uf: float = 400.0
 
     # Crédito hipotecario (la tasa ingresada ya contempla seguros / CAE)
-    rate_used_pct: float = 4.5
+    rate_used_pct: float = 5.0
     new_rate_discount_pct: float = 1.0  # Ley 21.748 / 21.836: ~1 punto menos para vivienda nueva hasta 6.000 UF
     loan_years: int = 30
     include_insurance: bool = False  # Tasa ya incluye seguros

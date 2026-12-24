@@ -94,7 +94,7 @@ function applyFinanceConfigToUI(cfg) {
   state.financeConfig = cfg;
   $("finSavingsUf").value = cfg.savings_uf ?? 200;
   $("finSubsidyMode").value = cfg.subsidy_mode ?? "auto";
-  $("finRateUsed").value = cfg.rate_used_pct ?? 4.5;
+  $("finRateUsed").value = cfg.rate_used_pct ?? 5.0;
   $("finNewDiscount").value = cfg.new_rate_discount_pct ?? 1.0;
   $("finYears").value = String(cfg.loan_years ?? 30);
   $("finMaxDivDepto").value = cfg.max_dividend_depto_clp ?? 400000;
@@ -113,7 +113,7 @@ function readFinanceConfigFromUI() {
     subsidy_mode: $("finSubsidyMode").value || "auto",
     t3_subsidy_uf: 250,
     t4_subsidy_uf: 400,
-    rate_used_pct: Number($("finRateUsed").value) || 4.5,
+    rate_used_pct: Number($("finRateUsed").value) || 5.0,
     new_rate_discount_pct: Number($("finNewDiscount").value) || 1.0,
     loan_years: Number($("finYears").value) || 30,
     include_insurance: false,
