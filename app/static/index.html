@@ -80,6 +80,18 @@
     </section>
 
     <section id="resultsSection">
+      <!-- PANTALLA DE CARGA INICIAL Y DE FILTROS -->
+      <div id="loadingState" class="loading-state">
+        <div class="spinner"></div>
+        <strong id="loadingTitle">Cargando ofertas y calculando tu Plan DS1...</strong>
+        <p class="muted">En servidor gratuito el primer arranque puede tardar unos segundos.</p>
+        <div class="skeleton-grid">
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+        </div>
+      </div>
+
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-icon">🏙️</div>
         <h3>Sin ofertas con estos filtros</h3>
@@ -419,7 +431,7 @@
         <h4 class="sec-h">📈 Historial de precios</h4>
         <div id="modalHistory" class="history-list"></div>
         <h4 class="sec-h">📝 Tus notas</h4>
-        <textarea id="modalNotes" class="textarea" rows="3" placeholder="Ej. Revisado en Maps, edificio tranquilo, llamar corredor..."></textarea>
+        <textarea id="modalNotes" class="textarea notes-area" rows="6" placeholder="Ej. Revisado en Maps, edificio tranquilo, gastos comunes reales, llamar corredor..."></textarea>
         <div class="modal-footer">
           <a id="modalWhatsapp" href="#" target="_blank" rel="noopener" class="btn btn-wa btn-sm">📲 WhatsApp</a>
           <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🗺️ Google Maps</a>

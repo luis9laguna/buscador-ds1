@@ -331,6 +331,33 @@ code {
 .btn-icon { background: transparent; border: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; }
 
 .load-more-wrap { display: flex; justify-content: center; margin-top: 16px; }
+.loading-state {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 24px 12px; text-align: center;
+}
+.spinner {
+  width: 34px; height: 34px;
+  border: 3px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.skeleton-grid {
+  width: 100%; margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 315px), 1fr));
+  gap: 12px;
+}
+.skeleton-card {
+  height: 290px; border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--bg-card) 25%, var(--bg-elevated) 50%, var(--bg-card) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border: 1px solid var(--border);
+}
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.notes-area { min-height: 135px; font-size: 0.88rem; line-height: 1.45; }
 .empty-state {
   text-align: center; padding: 45px 16px; background: var(--bg-card);
   border: 1px dashed var(--border); border-radius: var(--radius);

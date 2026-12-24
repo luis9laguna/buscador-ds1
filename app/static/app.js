@@ -292,17 +292,42 @@ function buildFilterQuery() {
   return q.toString();
 }
 
+function setLoading(isLoading, msg = "Cargando ofertas y calculando tu Plan DS1...") {
+  const loader = $("loadingState");
+  const grid = $("cardsGrid");
+  const empty = $("emptyState");
+  const more = $("loadMoreWrap");
+  if (!loader) return;
+  if (isLoading) {
+    $("loadingTitle").textContent = msg;
+    loader.classList.remove("hidden");
+    grid.classList.add("hidden");
+    empty.classList.add("hidden");
+    more.classList.add("hidden");
+  } else {
+    loader.classList.add("hidden");
+    grid.classList.remove("hidden");
+  }
+}
+
 async function loadProperties() {
   updateActiveFiltersBadge();
-  const resp = await fetch(`/api/properties?${buildFilterQuery()}`);
-  const data = await resp.json();
-  state.items = data.items || [];
-  state.visibleLimit = 30;
-  const s = data.summary || {};
-  $("kpiCount").textContent = s.count || 0;
-  $("kpiMinDiv").textContent = s.min_dividend_clp ? fmtK(s.min_dividend_clp) : "—";
-  $("kpiMedianUf").textContent = s.median_price_uf ? fmtUF(s.median_price_uf, 0) : "—";
-  renderCards(state.items);
+  setLoading(true, "Calculando ofertas y subsidios DS1...");
+  try {
+    const resp = await fetch(`/api/properties?${buildFilterQuery()}`);
+    const data = await resp.json();
+    state.items = data.items || [];
+    state.visibleLimit = 30;
+    const s = data.summary || {};
+    $("kpiCount").textContent = s.count || 0;
+    $("kpiMinDiv").textContent = s.min_dividend_clp ? fmtK(s.min_dividend_clp) : "—";
+    $("kpiMedianUf").textContent = s.median_price_uf ? fmtUF(s.median_price_uf, 0) : "—";
+    setLoading(false);
+    renderCards(state.items);
+  } catch (err) {
+    setLoading(false);
+    showToast("⚠️ Error cargando datos, intenta recargar");
+  }
 }
 
 function scoreClass(score) {
@@ -835,6 +860,7 @@ function wireEvents() {
 }
 
 (async function init() {
+  setLoading(true, "Despertando servidor y cargando base de datos...");
   wireEvents();
   await loadMeta();
   await loadProperties();
