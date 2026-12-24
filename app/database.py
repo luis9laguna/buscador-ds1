@@ -387,7 +387,8 @@ def upsert_property(item: dict[str, Any], uf_clp: float) -> str:
 _PROMO_OR_ROOM_RE = re.compile(
     r"(\[promo\]|primer\s+mes\s+.*(dscto|descuento|50%|rebaja)|precio\s+v[aá]lido\s+el\s+primer\s+mes|"
     r"1[°º]?\s*mes\s+.*(50%|dscto|descuento)|promoci[oó]n\s+.*(1[°º]?\s*arr|primer\s+mes|50%)|"
-    r"arriendo\s+(de\s+)?(pieza|habitaci[oó]n)|\bpieza\s+en\b)",
+    r"arriendo\s+(de\s+)?(pieza|habitaci[oó]n)|\bpieza\s+en\b|"
+    r"local\s+comercial|habitacional\s+o\s+comercial|destino\s+comercial|uso\s+comercial|oficina\s+o\s+casa)",
     re.IGNORECASE,
 )
 
@@ -472,7 +473,8 @@ def rebuild_rent_benchmarks(comuna_slug: str | None = None, uf_clp: float = 4160
                 seen.add(dedup_k)
                 groups.setdefault(gkey, []).append(r)
 
-        count = 0
+        # Calcular estadísticas limpias por grupo
+        computed: dict[tuple[str, str, int], dict[str, Any]] = {}
         for (c_slug, p_type, beds), items in groups.items():
             clps = [float(i["price_clp"]) for i in items if i["price_clp"]]
             if not clps:
@@ -486,10 +488,30 @@ def rebuild_rent_benchmarks(comuna_slug: str | None = None, uf_clp: float = 4160
 
             median_clp = round(statistics.median(clps_clean))
             avg_clp = round(statistics.mean(clps_clean))
-            median_uf = round(median_clp / uf_clp, 2) if uf_clp > 0 else None
-
-            m2_vals = [float(i["clp_per_m2"]) for i in items if i["clp_per_m2"] and 4500 <= i["clp_per_m2"] <= 35000]
+            m2_vals = [float(i["clp_per_m2"]) for i in items if i["clp_per_m2"] and 4500 <= i["clp_per_m2"] <= 25000]
             median_m2 = round(statistics.median(m2_vals)) if m2_vals else None
+            computed[(c_slug, p_type, beds)] = {
+                "comuna_name": comuna_names.get(c_slug, c_slug.title()),
+                "median_clp": median_clp,
+                "avg_clp": avg_clp,
+                "median_m2": median_m2,
+                "sample_count": len(items),
+            }
+
+        # Consistencia económica: evitar que 2D con muestra chica (<5) quede sobre 3D en la misma comuna
+        for (c_slug, p_type, beds), st in list(computed.items()):
+            if beds == 2 and st["sample_count"] < 5:
+                d3 = computed.get((c_slug, p_type, 3))
+                if d3 and d3["sample_count"] >= 5 and st["median_clp"] > d3["median_clp"]:
+                    st["median_clp"] = round(d3["median_clp"] * 0.88)
+                    st["avg_clp"] = st["median_clp"]
+
+        count = 0
+        for (c_slug, p_type, beds), st in computed.items():
+            median_clp = st["median_clp"]
+            avg_clp = st["avg_clp"]
+            median_uf = round(median_clp / uf_clp, 2) if uf_clp > 0 else None
+            median_m2 = st["median_m2"]
 
             conn.execute(
                 """
@@ -509,14 +531,14 @@ def rebuild_rent_benchmarks(comuna_slug: str | None = None, uf_clp: float = 4160
                 """,
                 (
                     c_slug,
-                    comuna_names.get(c_slug, c_slug.title()),
+                    st["comuna_name"],
                     p_type,
                     beds,
                     median_clp,
                     avg_clp,
                     median_uf,
                     median_m2,
-                    len(items),
+                    st["sample_count"],
                     now,
                 ),
             )
