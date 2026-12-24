@@ -1,53 +1,57 @@
-# Guía Rápida: Subir tu Buscador Inmobiliario DS1 a la Nube (24/7 con Contraseña Privada)
+# Cómo subir tu Buscador Inmobiliario DS1 **100% GRATIS ($0 para siempre, sin tarjeta)**
 
-Tu aplicativo ya quedó preparado para funcionar **24/7 en la nube** (con tu PC apagado), protegido con **contraseña privada**, vista optimizada para **celular** (iPhone / Android), base inicial ya cargada (`seed_data/inmobiliaria.db`) y actualización de **TOCTOC en vivo** consumiendo muy poca memoria (~80 MB RAM).
-
----
-
-## Opción A — Railway (la más simple con botón web, ~5 min)
-
-1. Crea una cuenta en [railway.app](https://railway.app) (puedes entrar con GitHub).
-2. Sube esta carpeta `BuscadorInmobiliario` a un repositorio **privado** en GitHub (incluyendo la carpeta `seed_data/inmobiliaria.db`, excluyendo `.venv/` y `data/` — ya hay un `.gitignore` listo).
-3. En Railway haz clic en **New Project → Deploy from GitHub repo** y selecciona tu repo. Railway detectará automáticamente el `Dockerfile` y `railway.toml`.
-4. **Agrega un Volumen persistente** (para que tus favoritos y notas nunca se borren al reiniciar):
-   - Entra a tu servicio → pestaña **Volumes** → **Add Volume** → Mount Path: `/data`.
-5. **Configura tu contraseña privada:**
-   - Pestaña **Variables** → agrega:
-     - `APP_PASSWORD` = *(la clave que tú elijas, ej. `MiClaveSecreta2026!`)*
-     - `DATA_DIR` = `/data`
-     - `CLOUD_MODE` = `true`
-6. Pestaña **Settings → Networking → Generate Domain**.
-7. ¡Listo! Abre esa URL en tu celular, ingresa tu clave y agrega el acceso directo a la pantalla de inicio (*"Agregar a pantalla de inicio"* en Chrome/Safari) para usarlo como app nativa.
+Esta guía usa **GitHub + Render Free**:
+- **Costo:** `$0` para siempre (**no pide tarjeta de crédito**).
+- **24/7 con tu PC apagado**, accesible desde tu celular con tu contraseña privada (`KimiLuis1590`).
+- **Actualiza TOCTOC en vivo** desde el teléfono.
+- **No pierde nunca tus favoritos, notas ni simulador DS1:** opcionalmente los respalda automáticamente en un **GitHub Gist privado** tuyo (también `$0`).
 
 ---
 
-## Opción B — Fly.io (servidor en Santiago de Chile `scl`, ultra rápido y económico)
+## Paso 1: Sube la carpeta a un repositorio privado en GitHub (2 min)
 
-1. Instala `flyctl` y crea tu cuenta en [fly.io](https://fly.io).
-2. Abre PowerShell dentro de `BuscadorInmobiliario` y ejecuta:
+1. Crea una cuenta gratis en [github.com](https://github.com) (si no tienes) y crea un repositorio **Privado** nuevo en [github.com/new](https://github.com/new) llamado `buscador-ds1` *(no marques README ni .gitignore)*.
+2. Abre PowerShell dentro de `C:\Users\MeepK\OneDrive\Desktop\BuscadorInmobiliario` y pega (cambiando `TU_USUARIO`):
    ```powershell
-   fly auth login
-   fly apps create mi-buscador-ds1
-   fly volumes create inmobiliaria_data --region scl --size 1
-   fly secrets set APP_PASSWORD="TuPasswordPrivada123"
-   fly deploy
+   git remote add origin https://github.com/TU_USUARIO/buscador-ds1.git
+   git push -u origin main
    ```
-   *(Cambia `app = "mi-buscador-ds1"` en `fly.toml` si ese nombre ya está tomado).*
-3. Entra a `https://mi-buscador-ds1.fly.dev` desde tu celular o cualquier PC.
 
 ---
 
-## Opción C — Render.com
+## Paso 2: (Opcional recomendado, 1 min) Crea un Gist privado para que tus favoritos NUNCA se borren
 
-1. Sube la carpeta a un repo privado en GitHub.
-2. En [render.com](https://render.com) → **New → Blueprint** → selecciona tu repo (`render.yaml` configura el Docker y el disco persistente `/data` automáticamente).
-3. Te pedirá el valor de `APP_PASSWORD` → escribe tu contraseña privada y presiona **Apply**.
+Como Render Free reinicia el disco si no entras en un rato, este truco gratis guarda tus favoritos, notas y configuración DS1 en un archivo privado de tu mismo GitHub:
+
+1. Entra a [gist.github.com](https://gist.github.com):
+   - Filename: `buscador_ds1_user_state.json`
+   - Content: `{}`
+   - Haz clic en **Create secret gist**.
+   - Copia el **ID largo** que sale al final de la URL (ej. `https://gist.github.com/tuusuario/ESTE_ES_EL_GIST_ID`).
+2. Entra a [github.com/settings/tokens/new](https://github.com/settings/tokens/new):
+   - Note: `Buscador DS1`
+   - Expiration: `No expiration`
+   - Marca **SOLO** la casilla **`gist`**.
+   - Haz clic en **Generate token** y copia el token (`ghp_...`).
 
 ---
 
-## Cómo sincronizar con tu PC cuando quieras
+## Paso 3: Publícalo gratis en Render (2 min, sin tarjeta)
 
-- En el menú superior tienes el botón **💾 Respaldo BD**:
-  - **⬇️ Descargar `inmobiliaria.db`:** baja a tu PC una copia exacta con todos tus favoritos y notas guardadas desde el teléfono.
-  - **⬆️ Subir `inmobiliaria.db`:** si corriste una búsqueda de **Portal Inmobiliario** desde tu PC en casa, subes tu `data/inmobiliaria.db` a la nube en 1 clic.
-- **TOCTOC funciona directo en la nube** (modo HTTP ultrarrápido sin Chromium), así que puedes actualizar las 13 comunas desde tu celular cuando quieras.
+1. Entra a [render.com](https://render.com) → **Get Started for Free** → inicia sesión con **GitHub**.
+2. Arriba a la derecha haz clic en **New + → Web Service** (o **Blueprint** para que lea `render.yaml` solo).
+3. Selecciona tu repositorio privado `buscador-ds1`:
+   - **Language / Runtime:** `Docker`
+   - **Instance Type:** **`Free` ($0/month)**
+4. En **Environment Variables** agrega:
+   - `APP_PASSWORD` = `KimiLuis1590`
+   - `CLOUD_MODE` = `true`
+   - `DATA_DIR` = `/data`
+   - *(Si hiciste el Paso 2)* `GITHUB_GIST_ID` = *(tu Gist ID)* y `GITHUB_TOKEN` = *(tu token `ghp_...`)*
+5. Haz clic en **Deploy Web Service**. En ~2 minutos te dará tu link `https://buscador-inmobiliario-ds1.onrender.com`.
+
+---
+
+## Listo para usar en tu celular
+- Abre tu link en Chrome (Android) o Safari (iPhone), inicia sesión con `KimiLuis1590` (te recuerda por 30 días) y toca **Agregar a pantalla de inicio** para tenerlo como una app más.
+- *(Nota del plan gratis de Render: si pasan 15 min sin que nadie entre, se "duerme" y al volver a abrirlo tarda ~30 segundos en despertar. Tus 10.500 propiedades base y todos tus favoritos/notas se cargan solos al despertar).*

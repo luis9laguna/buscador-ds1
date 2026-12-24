@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import analytics, auth, database, exporter, uf_service
+from app import analytics, auth, database, exporter, gist_sync, uf_service
 from app.config import CLOUD_MODE, COMUNAS, DB_PATH
 from app.finance import FinanceConfig
 from app.scrapers.base import PLAYWRIGHT_AVAILABLE
@@ -25,6 +25,7 @@ app = FastAPI(title="Buscador Inmobiliario Chile — DS1 & Inversión", version=
 @app.on_event("startup")
 def on_startup() -> None:
     database.init_db()
+    gist_sync.restore_from_gist()
 
 
 @app.middleware("http")
@@ -163,6 +164,7 @@ def api_meta(refresh_uf: bool = False) -> dict[str, Any]:
         "cloud_mode": CLOUD_MODE,
         "auth_enabled": auth.is_auth_enabled(),
         "playwright_available": PLAYWRIGHT_AVAILABLE,
+        "gist_sync": gist_sync.get_sync_status(),
     }
 
 
@@ -175,6 +177,7 @@ def api_get_finance_config() -> dict[str, Any]:
 def api_save_finance_config(body: FinanceConfigRequest) -> dict[str, Any]:
     cfg = FinanceConfig.from_dict(body.model_dump())
     database.set_meta("finance_config", json.dumps(cfg.to_dict(), ensure_ascii=False))
+    gist_sync.push_to_gist_async()
     return cfg.to_dict()
 
 
@@ -284,6 +287,7 @@ def api_update_property(property_id: int, body: PropertyUpdateRequest) -> dict[s
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Propiedad no encontrada")
+    gist_sync.push_to_gist_async()
     return updated
 
 
@@ -382,12 +386,15 @@ def api_list_profiles() -> dict[str, Any]:
 def api_save_profile(body: ProfileSaveRequest) -> dict[str, Any]:
     if not body.name.strip():
         raise HTTPException(status_code=400, detail="El nombre del perfil no puede estar vacío")
-    return database.save_search_profile(body.name, body.params)
+    res = database.save_search_profile(body.name, body.params)
+    gist_sync.push_to_gist_async()
+    return res
 
 
 @app.delete("/api/profiles/{profile_id}")
 def api_delete_profile(profile_id: int) -> dict[str, bool]:
     database.delete_search_profile(profile_id)
+    gist_sync.push_to_gist_async()
     return {"ok": True}
 
 

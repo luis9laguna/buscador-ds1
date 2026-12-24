@@ -2,16 +2,16 @@ services:
   - type: web
     name: buscador-inmobiliario-ds1
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /healthz
-    disk:
-      name: inmobiliaria-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: CLOUD_MODE
         value: "true"
       - key: DATA_DIR
         value: "/data"
       - key: APP_PASSWORD
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_GIST_ID
         sync: false
