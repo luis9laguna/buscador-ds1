@@ -331,25 +331,51 @@ def enrich_properties(
             pk_det = "No confirmado"
         _add_item("parking", "Estacionamiento", pk_det, pk_pts, scfg.w_parking)
 
-        # 3. Cercanía al Metro operativo o Próxima Línea 7 <= l7_max_distance_m
+        # 3. Cercanía al Metro operativo o Próxima Línea 7 (graduado por metros reales)
+        # <500m increíble (100%) | 500-599m muy bueno (84%) | 600-699m bien (68%)
+        # 700-749m decente (53%) | 750-800m límite (37%) | 801-1200m bajo (21%) | 1201-1600m muy lejos (11%) | >1600m (0%)
         eff_m = fin.get("metro_effective_distance_m")
-        if fin.get("metro_category") == "muy_cerca":
-            m_pts = scfg.w_metro
-            if fin.get("l7_category") == "muy_cerca" and (fin.get("metro_actual_category") != "muy_cerca"):
-                m_det = f"Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)"
-                highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
+        if eff_m is not None:
+            eff_int = int(eff_m)
+            uses_l7 = bool(
+                fin.get("l7_station")
+                and fin.get("l7_distance_m") is not None
+                and int(fin["l7_distance_m"]) == eff_int
+            )
+            st_label = f"Próxima {fin['l7_station']}" if uses_l7 else f"Metro {fin.get('metro_station') or ''}".strip()
+            walk_min = fin.get("l7_walk_min") if uses_l7 else fin.get("metro_walk_min")
+            dist_txt = f"{eff_int} m" if eff_int < 1000 else f"{eff_int / 1000:.1f} km"
+
+            if eff_int < 500:
+                m_pts = scfg.w_metro
+                m_det = f"Increíble · {st_label} ({dist_txt})"
+                highlights.append(f"A {walk_min} min de {st_label}")
+            elif eff_int < 600:
+                m_pts = _scale(scfg.w_metro, 0.84)
+                m_det = f"Muy bueno · {st_label} ({dist_txt})"
+                highlights.append(f"A {walk_min} min de {st_label}")
+            elif eff_int < 700:
+                m_pts = _scale(scfg.w_metro, 0.68)
+                m_det = f"Bien · {st_label} ({dist_txt})"
+                highlights.append(f"A {walk_min} min de {st_label}")
+            elif eff_int < 750:
+                m_pts = _scale(scfg.w_metro, 0.53)
+                m_det = f"Decente · {st_label} ({dist_txt})"
+            elif eff_int <= 800:
+                m_pts = _scale(scfg.w_metro, 0.37)
+                m_det = f"En el límite · {st_label} ({dist_txt})"
+            elif eff_int <= 1200:
+                m_pts = _scale(scfg.w_metro, 0.21)
+                m_det = f"Bajo (>800 m) · {st_label} ({dist_txt})"
+            elif eff_int <= 1600:
+                m_pts = _scale(scfg.w_metro, 0.11)
+                m_det = f"Lejos · {st_label} ({dist_txt})"
             else:
-                m_det = f"Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)"
-                highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
-        elif fin.get("metro_category") == "cerca":
-            m_pts = _scale(scfg.w_metro, 0.53)
-            m_det = f"Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)"
-        elif eff_m is not None and eff_m <= 1800:
+                m_pts = 0
+                m_det = f"Muy lejos · {st_label} ({dist_txt})"
+        elif fin.get("metro_category") in ("muy_cerca", "cerca"):
             m_pts = _scale(scfg.w_metro, 0.21)
-            m_det = f"Caminable ({eff_m / 1000:.1f} km)"
-        elif eff_m is not None:
-            m_pts = 0
-            m_det = f"Lejos del Metro ({eff_m / 1000:.1f} km)"
+            m_det = "Menciona Metro en texto (sin GPS)"
         else:
             m_pts = 0
             m_det = "Sin GPS en aviso"
