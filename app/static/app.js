@@ -732,7 +732,7 @@ function renderCards(items) {
           <div class="card-badges">
             <div class="badge-stack">
               <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${aucBadge}${newBadge}${statusBadge}</div>
-              <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">🏆 ${p.opportunity_score}</button>
+              <button type="button" class="score-pill ${scoreClass(p.opportunity_score)} score-clickable" onclick="openScoreDetailModal(${p.id})" title="Ver cómo se calculó este puntaje">${p.opportunity_score} pts</button>
             </div>
             <button type="button" class="card-close-btn" onclick="hideProperty(${p.id})" title="Tachar / descartar">✕</button>
           </div>
