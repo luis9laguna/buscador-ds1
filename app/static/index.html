@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Buscador Inmobiliario Chile — Plan DS1, Dividendo y Arriendo</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">🏠</div>
+        <div>
+          <h1>Buscador Inmobiliario Chile · Plan DS1</h1>
+          <p class="subtitle">TOCTOC + Portal Inmobiliario · Simulador DS1 Tramo 2/3/4, Dividendo Real y Comparativa de Arriendo</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="uf-pill" id="ufBadge" title="Haz clic para actualizar o editar la UF">
+          <span class="uf-label">UF</span>
+          <strong id="ufValue">Cargando...</strong>
+        </div>
+        <button class="btn btn-secondary" id="btnBenchmarks">📊 Arriendos</button>
+        <button class="btn btn-secondary" id="btnRuns">🕒 Historial</button>
+        <button class="btn btn-secondary" id="btnBackup">💾 Respaldo BD</button>
+        <button class="btn btn-success" id="btnExport">📥 Excel</button>
+        <button class="btn btn-ghost hidden" id="btnLogout" title="Cerrar sesión privada">🔒 Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- PANEL 1: SIMULADOR FINANCIERO DS1 + DIVIDENDO -->
+    <section class="panel finance-panel">
+      <div class="panel-header">
+        <div>
+          <h2>💰 Tu Juguera Financiera: Subsidio DS1 + Ahorro + Dividendo Mensual</h2>
+          <p class="muted">
+            Fórmula oficial MINVU Tramo 2: <code>850 − 0,375 × Precio UF</code> (piso 250 / tope 550 UF hasta 1.600 UF) ·
+            Tramo 3 (≤ 2.200 UF): <code>250 UF</code> · Tramo 4 (≤ 4.000 UF): <code>400 UF</code> · Vivienda nueva: <code>−1 pt tasa</code>.
+          </p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btnToggleFinance">Ocultar</button>
+      </div>
+
+      <div id="financeBody" class="finance-body">
+        <div class="finance-grid">
+          <div class="field">
+            <label>Tu ahorro / pie (UF)</label>
+            <input type="number" id="finSavingsUf" class="input" value="200" min="0" step="10" />
+          </div>
+          <div class="field">
+            <label>Modo de subsidio DS1</label>
+            <select id="finSubsidyMode" class="input">
+              <option value="auto" selected>Automático (T2 / T3 / T4 según precio)</option>
+              <option value="ds1_t2">Solo DS1 Tramo 2 (≤ 1.600 UF)</option>
+              <option value="ds1_t3">Solo DS1 Tramo 3 (≤ 2.200 UF)</option>
+              <option value="ds1_t4">Solo DS1 Tramo 4 (≤ 4.000 UF)</option>
+              <option value="none">Sin subsidio</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Subsidio T3 (UF)</label>
+            <input type="number" id="finT3Sub" class="input" value="250" min="0" max="550" step="5" />
+          </div>
+          <div class="field">
+            <label>Subsidio T4 (UF)</label>
+            <input type="number" id="finT4Sub" class="input" value="400" min="0" max="600" step="10" />
+          </div>
+          <div class="field">
+            <label>Tasa usada (% anual)</label>
+            <input type="number" id="finRateUsed" class="input" value="4.5" min="1" max="10" step="0.1" />
+          </div>
+          <div class="field">
+            <label>Rebaja nueva (pts %)</label>
+            <input type="number" id="finNewDiscount" class="input" value="1.0" min="0" max="3" step="0.1" />
+          </div>
+          <div class="field">
+            <label>Plazo crédito (años)</label>
+            <select id="finYears" class="input">
+              <option value="20">20 años</option>
+              <option value="25">25 años</option>
+              <option value="30" selected>30 años</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Tope dividendo Depto ($)</label>
+            <input type="number" id="finMaxDivDepto" class="input" value="400000" step="10000" />
+          </div>
+          <div class="field">
+            <label>Ideal dividendo Depto ($)</label>
+            <input type="number" id="finIdealDivDepto" class="input" value="350000" step="10000" />
+          </div>
+          <div class="field">
+            <label>Tope dividendo Casa ($)</label>
+            <input type="number" id="finMaxDivCasa" class="input" value="470000" step="10000" />
+          </div>
+        </div>
+
+        <div class="finance-bottom">
+          <div class="checks-row">
+            <label class="check"><input type="checkbox" id="finAllow2dT2" checked /> Permitir 2D solo si entra en DS1 Tramo 2 (≤ 1.600 UF), si no exigir 3D+</label>
+            <label class="check"><input type="checkbox" id="finInsurance" checked /> Incluir seguros aprox. (+5,5%) en dividendo</label>
+            <label class="check"><input type="checkbox" id="finParkingStrict" /> Exigir estacionamiento confirmado en tarjeta</label>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnApplyFinance">Recalcular todo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 2: BÚSQUEDA EN PORTALES (PLAYWRIGHT) -->
+    <section class="panel scraper-panel">
+      <div class="panel-header">
+        <div>
+          <h2>🔎 Buscar nuevas ofertas en TOCTOC y Portal Inmobiliario</h2>
+          <p class="muted">Trae departamentos y casas + arriendos de la zona para comparar si se pagan solas después del primer año.</p>
+        </div>
+        <div class="profile-bar">
+          <select id="profileSelect" class="input-sm">
+            <option value="">Cargar perfil guardado...</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="btnSaveProfile">💾 Guardar perfil</button>
+          <button class="btn btn-ghost btn-sm" id="btnToggleScraper">Ocultar</button>
+        </div>
+      </div>
+
+      <div id="scraperBody" class="scraper-body">
+        <div class="scraper-grid">
+          <div class="field field-wide">
+            <label>Comunas a revisar</label>
+            <div class="comuna-picker">
+              <div id="selectedComunas" class="chips-wrap"></div>
+              <div class="comuna-add-row">
+                <input list="comunasDatalist" id="comunaInput" class="input" placeholder="Escribe cualquier comuna de Chile (ej. Conchalí, Quinta Normal, Maipú)..." />
+                <datalist id="comunasDatalist"></datalist>
+                <button class="btn btn-secondary" id="btnAddComuna" type="button">+ Agregar</button>
+              </div>
+              <div class="quick-comunas">
+                <span class="muted">Objetivo DS1:</span>
+                <button type="button" class="chip-btn" data-comuna="conchali">Conchalí</button>
+                <button type="button" class="chip-btn" data-comuna="quinta-normal">Quinta Normal</button>
+                <button type="button" class="chip-btn" data-comuna="recoleta">Recoleta</button>
+                <button type="button" class="chip-btn" data-comuna="independencia">Independencia</button>
+                <button type="button" class="chip-btn" data-comuna="renca">Renca</button>
+                <button type="button" class="chip-btn" data-comuna="quilicura">Quilicura</button>
+                <button type="button" class="chip-btn" data-comuna="maipu">Maipú</button>
+                <button type="button" class="chip-btn" data-comuna="santiago">Santiago</button>
+                <button type="button" class="chip-btn" data-comuna="la-florida">La Florida</button>
+                <button type="button" class="chip-btn" data-comuna="macul">Macul</button>
+                <button type="button" class="chip-btn" data-comuna="penalolen">Peñalolén</button>
+                <button type="button" class="chip-btn" data-comuna="nunoa">Ñuñoa</button>
+                <button type="button" class="chip-btn" data-comuna="la-reina">La Reina</button>
+                <button type="button" class="chip-btn" data-comuna="san-miguel">San Miguel</button>
+                <button type="button" class="chip-btn" data-comuna="san-joaquin">San Joaquín</button>
+                <button type="button" class="chip-btn" data-comuna="la-cisterna">La Cisterna</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Operación</label>
+            <select id="scrapeOperation" class="input">
+              <option value="venta" selected>Compra (Venta)</option>
+              <option value="arriendo">Arriendo</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Estado / Condición</label>
+            <select id="scrapeCondition" class="input">
+              <option value="usado">Solo Usado</option>
+              <option value="todas" selected>Ambos (Usado + Nuevo con -1% tasa)</option>
+              <option value="proyecto">Solo Proyecto Nuevo</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Tipo de propiedad</label>
+            <div class="checks-row">
+              <label class="check"><input type="checkbox" id="chkDepto" checked /> Departamento</label>
+              <label class="check"><input type="checkbox" id="chkCasa" checked /> Casa</label>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Portales</label>
+            <div class="checks-row">
+              <label class="check"><input type="checkbox" id="chkToctoc" checked /> TOCTOC</label>
+              <label class="check"><input type="checkbox" id="chkPI" checked /> Portal Inmobiliario <span id="piCloudNote" class="muted"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="scraper-options">
+          <label class="check highlight-check">
+            <input type="checkbox" id="chkRentCompare" checked />
+            <span><strong>Comparar con arriendos de la zona</strong> (estima arriendo mensual, Cap Rate % y flujo neto Arriendo − Dividendo)</span>
+          </label>
+
+          <div class="advanced-inline">
+            <label class="muted">Páginas Portal Inmobiliario:
+              <input type="number" id="maxPagesPi" class="input-xs" min="1" max="5" value="2" />
+            </label>
+            <label class="check muted" title="Dejar visible permite completar manualmente cualquier verificación si el portal la solicita">
+              <input type="checkbox" id="chkVisibleBrowser" checked /> Navegador visible (anti-bloqueos)
+            </label>
+          </div>
+        </div>
+
+        <div class="scraper-actions">
+          <button class="btn btn-primary btn-lg" id="btnStartScrape">🚀 Buscar ahora en portales</button>
+          <button class="btn btn-danger hidden" id="btnCancelScrape">⏹ Cancelar</button>
+          <span id="dbStatsInline" class="muted"></span>
+        </div>
+
+        <div id="verifyBanner" class="verify-banner hidden">
+          <div>
+            <strong>⚠️ Verificación manual requerida en el navegador</strong>
+            <p id="verifyMessage"></p>
+          </div>
+          <button class="btn btn-warning" id="btnResumeScrape">✅ Ya la completé, continuar búsqueda</button>
+        </div>
+
+        <div id="progressBox" class="progress-box hidden">
+          <div class="progress-top">
+            <span id="progressStep">Preparando...</span>
+            <span id="progressStats" class="muted"></span>
+          </div>
+          <div class="progress-bar-bg">
+            <div id="progressBar" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+          <pre id="scrapeLogs" class="logs-box"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESUMEN KPI -->
+    <section class="kpi-strip" id="kpiStrip">
+      <div class="kpi-card">
+        <span class="kpi-label">Ofertas visibles</span>
+        <strong class="kpi-val" id="kpiCount">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Cumplen tu Plan DS1</span>
+        <strong class="kpi-val accent-green" id="kpiMeetsPlan">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Menor Dividendo Est.</span>
+        <strong class="kpi-val accent-blue" id="kpiMinDiv">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Mediana Precio</span>
+        <strong class="kpi-val" id="kpiMedianUf">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Mediana UF / m²</span>
+        <strong class="kpi-val" id="kpiMedianUfM2">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Rentab. Bruta Mediana</span>
+        <strong class="kpi-val accent-amber" id="kpiMedianYield">—</strong>
+      </div>
+    </section>
+
+    <!-- FILTROS LOCALES INSTANTÁNEOS -->
+    <section class="panel filters-panel">
+      <div class="smart-plan-bar">
+        <label class="plan-toggle">
+          <input type="checkbox" id="fMeetsPlan" checked />
+          <span>🎯 <strong>Solo las que cumplen Mi Plan DS1</strong> (3D+ o 2D si ≤1.600 UF · Dividendo ≤$400k depto / ≤$470k casa)</span>
+        </label>
+        <div class="checks-row">
+          <label class="check"><input type="checkbox" id="fExcludeGuetos" checked /> Excluir Estación Central</label>
+          <label class="check"><input type="checkbox" id="fAuctions" /> 🔨 Solo Alertas Remate / Liquidación</label>
+          <label class="check"><input type="checkbox" id="fParking" /> 🚗 Estac. confirmado</label>
+          <label class="check"><input type="checkbox" id="fFavs" /> ⭐ Favoritos</label>
+          <label class="check"><input type="checkbox" id="fDrops" /> 📉 Bajas precio</label>
+        </div>
+      </div>
+
+      <div class="filters-grid">
+        <div class="field">
+          <label>Operación</label>
+          <select id="fOperation" class="input">
+            <option value="venta" selected>Compra (Venta)</option>
+            <option value="arriendo">Arriendo</option>
+            <option value="todas">Todas</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Comuna</label>
+          <select id="fComuna" class="input">
+            <option value="">Todas las guardadas</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Tramo Subsidio DS1</label>
+          <select id="fTramo" class="input">
+            <option value="todos" selected>Todos los tramos</option>
+            <option value="ds1_t2">DS1 Tramo 2 (≤ 1.600 UF)</option>
+            <option value="ds1_t3">DS1 Tramo 3 (≤ 2.200 UF)</option>
+            <option value="ds1_t4">DS1 Tramo 4 (≤ 4.000 UF)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Condición</label>
+          <select id="fCondition" class="input">
+            <option value="todas" selected>Usado + Nuevo</option>
+            <option value="usado">Solo Usado</option>
+            <option value="proyecto">Solo Proyecto Nuevo</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Tipo</label>
+          <select id="fType" class="input">
+            <option value="todos" selected>Deptos y Casas</option>
+            <option value="departamento">Departamento</option>
+            <option value="casa">Casa</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>🚇 Cercanía al Metro (inc. L7)</label>
+          <select id="fMetro" class="input">
+            <option value="todas" selected>Ambas (cerca y lejos)</option>
+            <option value="muy_cerca">🚇 Muy cerca — Hoy o Próxima L7 (≤ 800 m)</option>
+            <option value="cerca">🚇 Cerca — Hoy o Próxima L7 (≤ 1,2 km)</option>
+            <option value="solo_l7_muy_cerca">🚆 Solo Próxima Línea 7 (≤ 800 m / ≤10 min)</option>
+            <option value="solo_l7">🚆 Solo Próxima Línea 7 (≤ 1,2 km / ≤15 min)</option>
+            <option value="solo_actual">🚇 Solo Metro operativo hoy L1–L6 (≤ 1,2 km)</option>
+            <option value="lejos">🚌 Lejos de todo Metro (&gt; 1,2 km)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Ordenar por</label>
+          <select id="fSort" class="input">
+            <option value="score_desc" selected>⭐ Mejor Calce + Potencial DS1</option>
+            <option value="dividend_asc">💵 Menor Dividendo Mensual</option>
+            <option value="metro_asc">🚇 Más cerca del Metro</option>
+            <option value="cashflow_desc">💸 Mejor Flujo (Arriendo − Dividendo)</option>
+            <option value="uf_m2_asc">💎 Menor UF / m²</option>
+            <option value="price_asc">💰 Menor Precio (UF)</option>
+            <option value="yield_desc">📈 Mayor Rentabilidad (Cap Rate)</option>
+            <option value="surface_desc">📐 Mayor Superficie (m²)</option>
+            <option value="price_drop">📉 Mayor Baja de Precio</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Precio UF (Mín - Máx)</label>
+          <div class="range-row">
+            <input type="number" id="fMinUf" class="input" placeholder="Mín" />
+            <input type="number" id="fMaxUf" class="input" placeholder="Máx" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Dividendo máx. ($ CLP)</label>
+          <input type="number" id="fMaxDiv" class="input" placeholder="Ej. 350000" step="10000" />
+        </div>
+        <div class="field">
+          <label>Dorm. / Baños mín.</label>
+          <div class="range-row">
+            <input type="number" id="fMinBeds" class="input" min="0" max="10" placeholder="Dorm" />
+            <input type="number" id="fMinBaths" class="input" min="0" max="10" placeholder="Baños" />
+          </div>
+        </div>
+        <div class="field">
+          <label>m² mínimos</label>
+          <input type="number" id="fMinSurface" class="input" min="0" placeholder="Ej. 55" />
+        </div>
+        <div class="field">
+          <label>Portal</label>
+          <select id="fPortal" class="input">
+            <option value="todos">Ambos portales</option>
+            <option value="toctoc">TOCTOC</option>
+            <option value="portalinmobiliario">Portal Inmobiliario</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Buscar calle / barrio / nota</label>
+          <input type="text" id="fSearch" class="input" placeholder="Ej. metro, patio, 3 pisos..." />
+        </div>
+      </div>
+
+      <div class="filters-bottom">
+        <span class="muted">Tip: desmarca <strong>"Solo las que cumplen Mi Plan DS1"</strong> si quieres ver todas las ofertas de la base de datos.</span>
+        <button class="btn btn-ghost btn-sm" id="btnResetFilters">Restaurar filtros</button>
+      </div>
+    </section>
+
+    <!-- GRILLA DE PROPIEDADES -->
+    <section id="resultsSection">
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">🏙️</div>
+        <h3>No hay ofertas que coincidan con los filtros actuales</h3>
+        <p class="muted">Prueba desmarcando "Solo las que cumplen Mi Plan DS1" o ejecuta una nueva búsqueda en tus comunas objetivo arriba.</p>
+      </div>
+      <div id="cardsGrid" class="cards-grid"></div>
+    </section>
+  </main>
+
+  <!-- MODAL: HISTORIAL DE PRECIO Y NOTAS -->
+  <div id="detailModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="detailModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modalTitle">Detalle e Historial</h3>
+        <button class="btn-icon" data-close="detailModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="modalMeta" class="modal-meta"></div>
+        <div id="modalFinanceDetail" class="modal-finance"></div>
+        <h4>📈 Historial de precios registrado</h4>
+        <div id="modalHistory" class="history-list"></div>
+        <h4>📝 Tus notas personales</h4>
+        <textarea id="modalNotes" class="textarea" rows="4" placeholder="Ej. Revisado en Google Maps, edificio de 4 pisos tranquilo, preguntar por estacionamiento..."></textarea>
+        <div class="modal-footer">
+          <a id="modalMaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary">🗺️ Google Maps</a>
+          <a id="modalLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary">Abrir aviso ↗</a>
+          <button id="btnSaveNotes" class="btn btn-primary">Guardar notas</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BENCHMARKS DE ARRIENDO -->
+  <div id="benchModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="benchModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>📊 Referencias de Arriendo por Zona</h3>
+        <button class="btn-icon" data-close="benchModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Arriendos medianos calculados desde avisos reales de cada comuna para estimar si la propiedad se paga sola después del primer año.</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Comuna</th>
+                <th>Tipo</th>
+                <th>Dormitorios</th>
+                <th>Mediana Arriendo</th>
+                <th>Promedio</th>
+                <th>CLP / m²</th>
+                <th>Avisos</th>
+              </tr>
+            </thead>
+            <tbody id="benchTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: HISTORIAL DE EJECUCIONES -->
+  <div id="runsModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="runsModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>🕒 Historial de Búsquedas Ejecutadas</h3>
+        <button class="btn-icon" data-close="runsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Estado</th>
+                <th>Comunas</th>
+                <th>Procesados</th>
+                <th>Nuevos</th>
+                <th>Bajas</th>
+                <th>Resumen</th>
+              </tr>
+            </thead>
+            <tbody id="runsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RESPALDO / SINCRONIZAR BASE DE DATOS -->
+  <div id="backupModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="backupModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>💾 Respaldo y Sincronización de Base de Datos (SQLite)</h3>
+        <button class="btn-icon" data-close="backupModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Descarga una copia completa de <code>inmobiliaria.db</code> (propiedades, favoritos, notas e historial) o sube tu archivo desde el PC para sincronizar la nube.</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <a href="/api/backup/download" class="btn btn-success">⬇️ Descargar inmobiliaria.db</a>
+        </div>
+        <hr style="border-color: var(--border); width:100%;" />
+        <label style="font-size:0.84rem; font-weight:600;">Subir archivo inmobiliaria.db (reemplaza la base actual):</label>
+        <input type="file" id="backupFileInput" accept=".db,.sqlite,.sqlite3" class="input" />
+        <div class="modal-footer">
+          <button id="btnUploadBackup" class="btn btn-primary">⬆️ Subir y actualizar base</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

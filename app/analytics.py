@@ -1,0 +1,362 @@
+"""Motor de análisis inmobiliario: UF/m² vs zona, rentabilidad por arriendo, subsidio DS1 y dividendo."""
+
+from __future__ import annotations
+
+import statistics
+from datetime import datetime, timezone
+from typing import Any
+
+from app.finance import FinanceConfig, evaluate_property_finance
+
+
+def enrich_properties(
+    properties: list[dict[str, Any]],
+    rent_benchmarks: list[dict[str, Any]],
+    uf_clp: float,
+    finance_cfg: FinanceConfig | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Enriquece cada propiedad con:
+    - Comparativa de UF/m² contra la mediana de su comuna y tipo
+    - Arriendo estimado de la zona, Cap Rate bruto anual (%) y años de recuperación
+    - Simulación DS1 (Tramo 2 / 3 / 4), tasa rebajada vivienda nueva y dividendo mensual estimado
+    - Flujo mensual neto si se arrienda (Arriendo − Dividendo) y calce con el plan del comprador
+    - Puntaje de potencial (0-100) y razones claras
+    """
+    cfg = finance_cfg or FinanceConfig()
+
+    # 1. Indexar benchmarks de arriendo
+    bench_map: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for b in rent_benchmarks:
+        bench_map[(b["comuna_slug"], b["property_type"], int(b["bedrooms"]))] = b
+
+    # 2. Mediana de UF/m² por (comuna_slug, property_type, operation)
+    uf_m2_groups: dict[tuple[str, str, str], list[float]] = {}
+    for p in properties:
+        if p.get("uf_per_m2") and 5 <= float(p["uf_per_m2"]) <= 400:
+            key = (p.get("comuna_slug") or "", p.get("property_type") or "departamento", p.get("operation") or "venta")
+            uf_m2_groups.setdefault(key, []).append(float(p["uf_per_m2"]))
+
+    zone_medians: dict[tuple[str, str, str], float] = {
+        k: round(statistics.median(vals), 2)
+        for k, vals in uf_m2_groups.items()
+        if len(vals) >= 2
+    }
+
+    now = datetime.now(timezone.utc)
+    enriched: list[dict[str, Any]] = []
+
+    for raw in properties:
+        p = dict(raw)
+        c_slug = p.get("comuna_slug") or ""
+        p_type = p.get("property_type") or "departamento"
+        op = p.get("operation") or "venta"
+        beds = p.get("bedrooms")
+        surface = p.get("surface_useful_m2") or p.get("surface_total_m2")
+
+        price_uf = p.get("price_uf")
+        price_clp = p.get("price_clp")
+        if price_uf and not price_clp and uf_clp > 0:
+            price_clp = round(float(price_uf) * uf_clp)
+            p["price_clp"] = price_clp
+        elif price_clp and not price_uf and uf_clp > 0:
+            price_uf = round(float(price_clp) / uf_clp, 2)
+            p["price_uf"] = price_uf
+
+        # Comparativa UF/m² vs mediana de la zona
+        z_key = (c_slug, p_type, op)
+        zone_med_uf_m2 = zone_medians.get(z_key)
+        uf_m2_diff_pct = None
+        if zone_med_uf_m2 and p.get("uf_per_m2"):
+            uf_m2_diff_pct = round(((float(p["uf_per_m2"]) - zone_med_uf_m2) / zone_med_uf_m2) * 100, 1)
+
+        p["zone_median_uf_m2"] = zone_med_uf_m2
+        p["uf_m2_diff_pct"] = uf_m2_diff_pct
+
+        # Comparativa con arriendo de la zona
+        est_rent_clp = None
+        est_rent_uf = None
+        est_rent_source = None
+        gross_yield_pct = None
+        payback_years = None
+
+        if op == "venta" and c_slug:
+            exact_bench = bench_map.get((c_slug, p_type, int(beds))) if beds is not None else None
+            general_bench = bench_map.get((c_slug, p_type, -1))
+            # Fallback a departamento si no hay benchmark de casa en la misma comuna
+            if not exact_bench and not general_bench and p_type == "casa":
+                general_bench = bench_map.get((c_slug, "departamento", -1))
+
+            chosen = exact_bench if (exact_bench and exact_bench["sample_count"] >= 2) else general_bench or exact_bench
+
+            if chosen:
+                rent_by_bed = chosen.get("median_rent_clp")
+                rent_by_m2 = (
+                    round(float(chosen["median_clp_per_m2"]) * float(surface))
+                    if (surface and chosen.get("median_clp_per_m2") and 15 <= float(surface) <= 450)
+                    else None
+                )
+                if exact_bench and exact_bench["sample_count"] >= 3 and rent_by_bed and rent_by_m2:
+                    est_rent_clp = round(0.65 * float(rent_by_bed) + 0.35 * float(rent_by_m2))
+                    est_rent_source = f"Arriendos reales {beds}D en {chosen['comuna_name']} ({chosen['sample_count']} avisos)"
+                elif exact_bench and rent_by_bed:
+                    est_rent_clp = round(float(rent_by_bed))
+                    est_rent_source = f"Arriendos reales {beds}D en {chosen['comuna_name']} ({chosen['sample_count']} avisos)"
+                elif rent_by_m2:
+                    est_rent_clp = rent_by_m2
+                    est_rent_source = f"Arriendo por m² en {chosen['comuna_name']} ({chosen['sample_count']} avisos)"
+                elif rent_by_bed:
+                    est_rent_clp = round(float(rent_by_bed))
+                    est_rent_source = f"Arriendo mediano en {chosen['comuna_name']} ({chosen['sample_count']} avisos)"
+
+                # Ajuste conservador ("arriendo seguro / colocación rápida"): -5% margen vacancia/rapidez,
+                # con primas moderadas por cercanía a Metro (+4%) y estacionamiento confirmado (+$25k)
+                if est_rent_clp:
+                    est_rent_clp = round(est_rent_clp * 0.95)
+                    adj_notes = ["arriendo seguro"]
+                    from app.metro_santiago import evaluate_metro_proximity
+                    m_check = evaluate_metro_proximity(p.get("latitude"), p.get("longitude"), p.get("title") or "")
+                    if m_check.get("metro_category") == "muy_cerca":
+                        est_rent_clp = round(est_rent_clp * 1.04)
+                        adj_notes.append("+4% Metro")
+                    if (p.get("parking") or 0) >= 1 and p_type == "departamento":
+                        est_rent_clp += 25000
+                        adj_notes.append("+$25k Estac.")
+                    est_rent_source = f"{est_rent_source} ({', '.join(adj_notes)})"
+
+                if est_rent_clp and uf_clp > 0:
+                    est_rent_uf = round(est_rent_clp / uf_clp, 1)
+                if est_rent_clp and price_clp and price_clp > 0 and (price_uf or 0) >= 500:
+                    annual_rent = est_rent_clp * 12
+                    gross_yield_pct = round((annual_rent / float(price_clp)) * 100, 2)
+                    if annual_rent > 0:
+                        payback_years = round(float(price_clp) / annual_rent, 1)
+
+        p["estimated_rent_clp"] = est_rent_clp
+        p["estimated_rent_uf"] = est_rent_uf
+        p["estimated_rent_source"] = est_rent_source
+        p["gross_yield_pct"] = gross_yield_pct
+        p["payback_years"] = payback_years
+
+        # Simulación financiera DS1 + Hipotecario + Espacio/Google Maps
+        fin = evaluate_property_finance(p, uf_clp=uf_clp, cfg=cfg, estimated_rent_clp=est_rent_clp)
+        p["finance"] = fin
+
+        # Variación histórica de precio
+        price_change_uf = None
+        price_change_pct = None
+        if p.get("initial_price_uf") and price_uf:
+            diff = round(float(price_uf) - float(p["initial_price_uf"]), 2)
+            if abs(diff) >= 1:
+                price_change_uf = diff
+                price_change_pct = round((diff / float(p["initial_price_uf"])) * 100, 1)
+        p["price_change_uf"] = price_change_uf
+        p["price_change_pct"] = price_change_pct
+
+        days_tracked = 0
+        try:
+            first_dt = datetime.fromisoformat(p["first_seen_at"])
+            days_tracked = max(0, (now - first_dt).days)
+        except Exception:
+            pass
+        p["days_tracked"] = days_tracked
+
+        # Puntaje de potencial (0-100) combinando valor de mercado + calce con plan DS1
+        score = 45.0
+        highlights: list[str] = []
+
+        if uf_m2_diff_pct is not None:
+            delta_pts = max(-18.0, min(22.0, -uf_m2_diff_pct * 1.1))
+            score += delta_pts
+            if uf_m2_diff_pct <= -12:
+                highlights.append(f"Muy buen precio/m² ({abs(uf_m2_diff_pct):.1f}% bajo la zona)")
+            elif uf_m2_diff_pct <= -5:
+                highlights.append(f"Precio/m² competitivo ({abs(uf_m2_diff_pct):.1f}% bajo la zona)")
+
+        if fin.get("applicable"):
+            if fin.get("meets_plan"):
+                score += 18
+                highlights.append("Cumple tu Plan DS1")
+            if fin.get("is_ideal_dividend"):
+                score += 12
+                highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+            elif fin.get("within_dividend_limit"):
+                score += 6
+            else:
+                score -= 12
+
+            if fin.get("subsidy_code") == "ds1_t2":
+                score += 10
+                highlights.append(f"Aplica DS1 Tramo 2 ({fin['subsidy_uf']:.0f} UF)")
+            elif fin.get("subsidy_code") == "ds1_t3":
+                score += 5
+            elif fin.get("subsidy_code") == "ds1_t4":
+                score += 4
+
+            if fin.get("has_rate_subsidy"):
+                score += 4
+                highlights.append(f"Tasa nueva {fin['interest_rate_pct']}% (-{cfg.new_rate_discount_pct:.0f} pt)")
+
+            cashflow = fin.get("net_rent_cashflow_clp")
+            if cashflow is not None:
+                if cashflow >= 120000:
+                    score += 10
+                    highlights.append(f"Se paga sola al arrendar (+${cashflow:,.0f}/mes)".replace(",", "."))
+                elif cashflow >= 0:
+                    score += 5
+                    highlights.append(f"Arriendo cubre dividendo (+${cashflow:,.0f}/mes)".replace(",", "."))
+
+            if fin.get("density_flag") == "low":
+                score += 4
+            elif fin.get("density_flag") == "high_risk":
+                score -= 6
+
+            if fin.get("metro_category") == "muy_cerca":
+                score += 7
+                if fin.get("metro_actual_category") == "muy_cerca":
+                    highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
+                elif fin.get("l7_category") == "muy_cerca":
+                    highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
+            elif fin.get("metro_category") == "cerca":
+                score += 4
+            if fin.get("l7_category") in ("muy_cerca", "cerca") and fin.get("metro_actual_category") == "lejos":
+                score += 5
+                highlights.append(f"Plusvalía Próxima {fin['l7_station']} ({fin['l7_walk_min']} min)")
+
+        if gross_yield_pct is not None and gross_yield_pct >= 5.5:
+            score += 6
+            highlights.append(f"Alta rentabilidad ({gross_yield_pct:.2f}% anual)")
+
+        if price_change_pct is not None and price_change_pct <= -2.0:
+            score += min(10.0, abs(price_change_pct) * 1.4)
+            highlights.append(f"Bajó de precio ({price_change_uf:+.0f} UF)")
+
+        if (p.get("parking") or 0) >= 1:
+            score += 5
+            highlights.append("Estacionamiento confirmado")
+
+        score_int = max(0, min(100, round(score)))
+        p["opportunity_score"] = score_int
+        p["highlights"] = highlights[:5]
+
+        if score_int >= 78:
+            p["opportunity_label"] = "Joyita DS1" if fin.get("meets_plan") else "Alta oportunidad"
+        elif score_int >= 62:
+            p["opportunity_label"] = "Muy interesante"
+        elif score_int >= 45:
+            p["opportunity_label"] = "Evaluar"
+        else:
+            p["opportunity_label"] = "Fuera de rango"
+
+        enriched.append(p)
+
+    return enriched, _build_summary(enriched)
+
+
+def _build_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    prices_uf = [float(p["price_uf"]) for p in items if p.get("price_uf")]
+    uf_m2s = [float(p["uf_per_m2"]) for p in items if p.get("uf_per_m2")]
+    yields = [float(p["gross_yield_pct"]) for p in items if p.get("gross_yield_pct")]
+    divs = [
+        float(p["finance"]["dividend_clp"])
+        for p in items
+        if p.get("finance") and p["finance"].get("applicable") and p["finance"].get("dividend_clp") is not None
+    ]
+    return {
+        "count": len(items),
+        "median_price_uf": round(statistics.median(prices_uf), 1) if prices_uf else None,
+        "min_price_uf": round(min(prices_uf), 1) if prices_uf else None,
+        "median_uf_m2": round(statistics.median(uf_m2s), 1) if uf_m2s else None,
+        "median_yield_pct": round(statistics.median(yields), 2) if yields else None,
+        "median_dividend_clp": round(statistics.median(divs)) if divs else None,
+        "min_dividend_clp": round(min(divs)) if divs else None,
+        "meets_plan_count": sum(1 for p in items if p.get("finance", {}).get("meets_plan")),
+        "auctions_count": sum(1 for p in items if p.get("finance", {}).get("is_auction")),
+        "high_opportunity_count": sum(1 for p in items if p["opportunity_score"] >= 75),
+        "price_drops_count": sum(1 for p in items if (p.get("price_change_uf") or 0) < 0),
+    }
+
+
+def apply_post_filters(
+    items: list[dict[str, Any]],
+    only_meets_plan: bool = False,
+    only_auctions: bool = False,
+    metro_proximity: str = "todas",
+    subsidy_tramo: str = "",
+    max_dividend_clp: float | None = None,
+    exclude_comunas: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    out = items
+    if only_meets_plan:
+        out = [p for p in out if p.get("finance", {}).get("meets_plan")]
+    if only_auctions:
+        out = [p for p in out if p.get("finance", {}).get("is_auction")]
+    if metro_proximity == "muy_cerca":
+        out = [p for p in out if p.get("finance", {}).get("metro_category") == "muy_cerca"]
+    elif metro_proximity == "cerca":
+        out = [p for p in out if p.get("finance", {}).get("metro_category") in ("muy_cerca", "cerca")]
+    elif metro_proximity == "solo_l7_muy_cerca":
+        out = [p for p in out if p.get("finance", {}).get("l7_category") == "muy_cerca"]
+    elif metro_proximity == "solo_l7":
+        out = [p for p in out if p.get("finance", {}).get("l7_category") in ("muy_cerca", "cerca")]
+    elif metro_proximity == "solo_actual":
+        out = [p for p in out if p.get("finance", {}).get("metro_actual_category") in ("muy_cerca", "cerca")]
+    elif metro_proximity == "lejos":
+        out = [p for p in out if p.get("finance", {}).get("metro_category") == "lejos"]
+    if subsidy_tramo and subsidy_tramo != "todos":
+        out = [p for p in out if p.get("finance", {}).get("subsidy_code") == subsidy_tramo]
+    if max_dividend_clp is not None:
+        out = [
+            p
+            for p in out
+            if p.get("finance", {}).get("applicable")
+            and p["finance"].get("dividend_clp", 999999999) <= float(max_dividend_clp)
+        ]
+    if exclude_comunas:
+        excl = {c.strip().lower() for c in exclude_comunas if c.strip()}
+        out = [p for p in out if (p.get("comuna_slug") or "").lower() not in excl]
+    return out, _build_summary(out)
+
+
+def sort_properties(properties: list[dict[str, Any]], sort_by: str) -> list[dict[str, Any]]:
+    def key_none_last(val: Any, reverse: bool = False):
+        if val is None:
+            return (1, 0)
+        return (0, -float(val) if reverse else float(val))
+
+    if sort_by == "score_desc":
+        return sorted(
+            properties,
+            key=lambda p: (
+                0 if p.get("finance", {}).get("meets_plan") else 1,
+                -p.get("opportunity_score", 0),
+                key_none_last(p.get("finance", {}).get("dividend_clp")),
+            ),
+        )
+    if sort_by == "dividend_asc":
+        return sorted(properties, key=lambda p: key_none_last(p.get("finance", {}).get("dividend_clp"), reverse=False))
+    if sort_by == "metro_asc":
+        return sorted(
+            properties,
+            key=lambda p: key_none_last(p.get("finance", {}).get("metro_effective_distance_m"), reverse=False),
+        )
+    if sort_by == "cashflow_desc":
+        return sorted(
+            properties, key=lambda p: key_none_last(p.get("finance", {}).get("net_rent_cashflow_clp"), reverse=True)
+        )
+    if sort_by == "uf_m2_asc":
+        return sorted(properties, key=lambda p: key_none_last(p.get("uf_per_m2"), reverse=False))
+    if sort_by == "price_asc":
+        return sorted(properties, key=lambda p: key_none_last(p.get("price_uf"), reverse=False))
+    if sort_by == "price_desc":
+        return sorted(properties, key=lambda p: key_none_last(p.get("price_uf"), reverse=True))
+    if sort_by == "yield_desc":
+        return sorted(properties, key=lambda p: key_none_last(p.get("gross_yield_pct"), reverse=True))
+    if sort_by == "surface_desc":
+        return sorted(
+            properties,
+            key=lambda p: key_none_last(p.get("surface_useful_m2") or p.get("surface_total_m2"), reverse=True),
+        )
+    if sort_by == "price_drop":
+        return sorted(properties, key=lambda p: key_none_last(p.get("price_change_pct"), reverse=False))
+    return sorted(properties, key=lambda p: p.get("last_seen_at") or "", reverse=True)

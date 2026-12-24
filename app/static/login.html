@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Acceso Privado — Buscador Inmobiliario DS1</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0f172a; color: #f1f5f9;
+      display: grid; place-items: center; padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 390px;
+      background: #1e293b; border: 1px solid #334155;
+      border-radius: 16px; padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .logo {
+      width: 54px; height: 54px; border-radius: 14px;
+      background: linear-gradient(135deg, #2563eb, #10b981);
+      display: grid; place-items: center; font-size: 28px;
+      margin: 0 auto 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; text-align: center; }
+    p { margin: 0 0 20px; color: #94a3b8; font-size: 0.88rem; text-align: center; }
+    label { display: block; font-size: 0.8rem; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
+    input {
+      width: 100%; padding: 11px 12px; font-size: 1rem;
+      background: #0f172a; color: #f8fafc;
+      border: 1px solid #334155; border-radius: 10px; outline: none;
+    }
+    input:focus { border-color: #3b82f6; }
+    button {
+      width: 100%; margin-top: 14px; padding: 11px;
+      border: none; border-radius: 10px;
+      background: #3b82f6; color: #fff; font-size: 0.96rem; font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: #2563eb; }
+    .err {
+      margin-top: 12px; padding: 9px 12px; border-radius: 8px;
+      background: rgba(239, 68, 68, 0.16); border: 1px solid #ef4444;
+      color: #fecaca; font-size: 0.84rem; display: none;
+    }
+  </style>
+</head>
+<body>
+  <form class="card" id="loginForm">
+    <div class="logo">🏠</div>
+    <h1>Buscador Inmobiliario DS1</h1>
+    <p>Panel privado — ingresa tu contraseña para ver tus ofertas, favoritos y notas.</p>
+    <label for="pwd">Contraseña privada</label>
+    <input type="password" id="pwd" autocomplete="current-password" placeholder="Tu contraseña..." required autofocus />
+    <button type="submit" id="btnSubmit">Entrar</button>
+    <div class="err" id="errBox">Contraseña incorrecta.</div>
+  </form>
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("errBox");
+      err.style.display = "none";
+      const password = document.getElementById("pwd").value;
+      const resp = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (resp.ok) {
+        window.location.href = "/";
+      } else {
+        err.style.display = "block";
+      }
+    });
+  </script>
+</body>
+</html>

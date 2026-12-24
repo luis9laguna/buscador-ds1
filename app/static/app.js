@@ -1,0 +1,806 @@
+/* Frontend del Buscador Inmobiliario Chile — Plan DS1 + Dividendo + Arriendo */
+
+const state = {
+  comunasCatalog: [],
+  selectedComunas: [
+    "conchali", "quinta-normal", "recoleta", "independencia", "renca",
+    "quilicura", "maipu", "santiago", "la-florida", "macul",
+    "penalolen", "nunoa", "la-reina",
+  ],
+  profiles: [],
+  benchmarks: [],
+  ufClp: 41614,
+  financeConfig: null,
+  items: [],
+  pollTimer: null,
+  activeModalPropId: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function fmtCLP(val) {
+  if (val === null || val === undefined || isNaN(val)) return "—";
+  const n = Math.round(Number(val));
+  const sign = n < 0 ? "-" : "";
+  return sign + "$" + Math.abs(n).toLocaleString("es-CL");
+}
+
+function fmtUF(val, decimals = 0) {
+  if (val === null || val === undefined || isNaN(val)) return "—";
+  const n = Number(val);
+  return "UF " + n.toLocaleString("es-CL", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+function fmtDate(iso) {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return iso;
+  }
+}
+
+function escHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/* ---------- SIMULADOR FINANCIERO DS1 ---------- */
+function applyFinanceConfigToUI(cfg) {
+  if (!cfg) return;
+  state.financeConfig = cfg;
+  $("finSavingsUf").value = cfg.savings_uf ?? 200;
+  $("finSubsidyMode").value = cfg.subsidy_mode ?? "auto";
+  $("finT3Sub").value = cfg.t3_subsidy_uf ?? 250;
+  $("finT4Sub").value = cfg.t4_subsidy_uf ?? 400;
+  $("finRateUsed").value = cfg.rate_used_pct ?? 4.5;
+  $("finNewDiscount").value = cfg.new_rate_discount_pct ?? 1.0;
+  $("finYears").value = String(cfg.loan_years ?? 30);
+  $("finMaxDivDepto").value = cfg.max_dividend_depto_clp ?? 400000;
+  $("finIdealDivDepto").value = cfg.ideal_dividend_depto_clp ?? 350000;
+  $("finMaxDivCasa").value = cfg.max_dividend_casa_clp ?? 470000;
+  $("finAllow2dT2").checked = cfg.allow_2d_under_t2 !== false;
+  $("finInsurance").checked = cfg.include_insurance !== false;
+  $("finParkingStrict").checked = !!cfg.require_parking_strict;
+}
+
+function readFinanceConfigFromUI() {
+  return {
+    savings_uf: Number($("finSavingsUf").value) || 200,
+    subsidy_mode: $("finSubsidyMode").value || "auto",
+    t3_subsidy_uf: Number($("finT3Sub").value) || 250,
+    t4_subsidy_uf: Number($("finT4Sub").value) || 400,
+    rate_used_pct: Number($("finRateUsed").value) || 4.5,
+    new_rate_discount_pct: Number($("finNewDiscount").value) || 1.0,
+    loan_years: Number($("finYears").value) || 30,
+    max_dividend_depto_clp: Number($("finMaxDivDepto").value) || 400000,
+    ideal_dividend_depto_clp: Number($("finIdealDivDepto").value) || 350000,
+    max_dividend_casa_clp: Number($("finMaxDivCasa").value) || 470000,
+    allow_2d_under_t2: $("finAllow2dT2").checked,
+    include_insurance: $("finInsurance").checked,
+    require_parking_strict: $("finParkingStrict").checked,
+  };
+}
+
+async function saveAndRecalculateFinance() {
+  const payload = readFinanceConfigFromUI();
+  const resp = await fetch("/api/finance-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (resp.ok) {
+    state.financeConfig = await resp.json();
+    await loadProperties();
+  }
+}
+
+/* ---------- COMUNA CHIPS ---------- */
+function renderSelectedComunas() {
+  const wrap = $("selectedComunas");
+  wrap.innerHTML = "";
+  for (const slug of state.selectedComunas) {
+    const found = state.comunasCatalog.find((c) => c.slug === slug);
+    const label = found ? found.name : slug;
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.innerHTML = `${escHtml(label)} <button type="button" title="Quitar">×</button>`;
+    chip.querySelector("button").addEventListener("click", () => {
+      state.selectedComunas = state.selectedComunas.filter((s) => s !== slug);
+      renderSelectedComunas();
+    });
+    wrap.appendChild(chip);
+  }
+}
+
+function addComuna(inputVal) {
+  const raw = (inputVal || "").trim();
+  if (!raw) return;
+  const low = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const found = state.comunasCatalog.find(
+    (c) => c.slug === low || c.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") === low
+  );
+  const slug = found ? found.slug : low.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (slug && !state.selectedComunas.includes(slug)) {
+    state.selectedComunas.push(slug);
+    renderSelectedComunas();
+  }
+}
+
+/* ---------- API CALLS ---------- */
+async function loadMeta(refreshUf = false) {
+  const resp = await fetch(`/api/meta?refresh_uf=${refreshUf ? "true" : "false"}`);
+  const data = await resp.json();
+  state.ufClp = data.uf.value;
+  state.comunasCatalog = data.comunas || [];
+  state.benchmarks = data.rent_benchmarks || [];
+  applyFinanceConfigToUI(data.finance_config);
+
+  $("ufValue").textContent = fmtCLP(data.uf.value);
+  $("ufBadge").title = `UF: ${fmtCLP(data.uf.value)} (${data.uf.source}) — Haz clic para editar manualmente`;
+
+  const dl = $("comunasDatalist");
+  dl.innerHTML = state.comunasCatalog.map((c) => `<option value="${escHtml(c.name)}"></option>`).join("");
+
+  const fComuna = $("fComuna");
+  const prev = fComuna.value;
+  const inDb = (data.stats && data.stats.comunas_in_db) || [];
+  fComuna.innerHTML =
+    `<option value="">Todas las guardadas (${inDb.length})</option>` +
+    inDb.map((c) => `<option value="${escHtml(c.slug)}">${escHtml(c.name)}</option>`).join("");
+  if (prev) fComuna.value = prev;
+
+  const st = data.stats || {};
+  $("dbStatsInline").textContent =
+    `Base local: ${st.ventas || 0} ventas · ${st.arriendos || 0} arriendos · ${st.favorites || 0} favoritos · ${st.rent_benchmarks || 0} refs. arriendo`;
+
+  renderSelectedComunas();
+
+  // Ajustes de modo nube / autenticación privada
+  if (data.auth_enabled) {
+    $("btnLogout").classList.remove("hidden");
+  }
+  if (!data.playwright_available) {
+    $("chkPI").checked = false;
+    $("chkPI").disabled = true;
+    $("piCloudNote").textContent = "(solo PC local)";
+  }
+
+  updateScrapeUI(data.scrape);
+  if (data.scrape && data.scrape.running) startPolling();
+}
+
+function buildFilterQuery() {
+  const q = new URLSearchParams();
+  q.set("operation", $("fOperation").value);
+  q.set("condition", $("fCondition").value);
+  q.set("property_type", $("fType").value);
+  q.set("portal", $("fPortal").value);
+  q.set("sort_by", $("fSort").value);
+  q.set("metro_proximity", $("fMetro").value);
+  q.set("subsidy_tramo", $("fTramo").value);
+  if ($("fComuna").value) q.set("comuna_slug", $("fComuna").value);
+  if ($("fMinUf").value) q.set("min_price_uf", $("fMinUf").value);
+  if ($("fMaxUf").value) q.set("max_price_uf", $("fMaxUf").value);
+  if ($("fMaxDiv").value) q.set("max_dividend_clp", $("fMaxDiv").value);
+  if ($("fMinBeds").value) q.set("min_bedrooms", $("fMinBeds").value);
+  if ($("fMinBaths").value) q.set("min_bathrooms", $("fMinBaths").value);
+  if ($("fMinSurface").value) q.set("min_surface", $("fMinSurface").value);
+  if ($("fSearch").value.trim()) q.set("search_text", $("fSearch").value.trim());
+  if ($("fMeetsPlan").checked) q.set("only_meets_plan", "true");
+  if ($("fAuctions").checked) q.set("only_auctions", "true");
+  if ($("fExcludeGuetos").checked) q.set("exclude_comunas", "estacion-central");
+  if ($("fParking").checked) q.set("require_parking", "true");
+  if ($("fFavs").checked) q.set("only_favorites", "true");
+  if ($("fDrops").checked) q.set("only_price_drops", "true");
+  return q.toString();
+}
+
+async function loadProperties() {
+  const qs = buildFilterQuery();
+  const resp = await fetch(`/api/properties?${qs}`);
+  const data = await resp.json();
+  state.items = data.items || [];
+  renderKPIs(data.summary || {});
+  renderCards(state.items);
+}
+
+function renderKPIs(s) {
+  $("kpiCount").textContent = s.count || 0;
+  $("kpiMeetsPlan").textContent = s.meets_plan_count || 0;
+  $("kpiMinDiv").textContent = s.min_dividend_clp ? `${fmtCLP(s.min_dividend_clp)}/m` : "—";
+  $("kpiMedianUf").textContent = s.median_price_uf ? fmtUF(s.median_price_uf, 0) : "—";
+  $("kpiMedianUfM2").textContent = s.median_uf_m2 ? `${s.median_uf_m2.toLocaleString("es-CL")} UF/m²` : "—";
+  $("kpiMedianYield").textContent = s.median_yield_pct ? `${s.median_yield_pct}% anual` : "—";
+}
+
+function scoreClass(score) {
+  if (score >= 78) return "score-high";
+  if (score >= 62) return "score-mid";
+  if (score >= 45) return "score-avg";
+  return "score-low";
+}
+
+function tramoClass(code) {
+  if (code === "ds1_t2") return "tramo-t2";
+  if (code === "ds1_t3") return "tramo-t3";
+  if (code === "ds1_t4") return "tramo-t4";
+  return "tramo-none";
+}
+
+function renderCards(items) {
+  const grid = $("cardsGrid");
+  const empty = $("emptyState");
+  if (!items.length) {
+    grid.innerHTML = "";
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+
+  const placeholderImg =
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" fill="#475569" font-family="sans-serif" font-size="18" text-anchor="middle">Sin imagen</text></svg>`
+    );
+
+  grid.innerHTML = items
+    .map((p) => {
+      const f = p.finance || {};
+      const portalBadge =
+        p.portal === "toctoc"
+          ? `<span class="badge badge-toctoc">TOCTOC</span>`
+          : `<span class="badge badge-pi">Portal Inmob.</span>`;
+
+      let condBadge = "";
+      if (p.operation === "arriendo") {
+        condBadge = `<span class="badge badge-arriendo">Arriendo</span>`;
+      } else if (p.condition === "usado") {
+        condBadge = `<span class="badge badge-usado">Usado</span>`;
+      } else if (p.condition === "proyecto") {
+        condBadge = `<span class="badge badge-proyecto">Nuevo (-1% tasa)</span>`;
+      }
+
+      const typeBadge = p.property_type === "casa" ? `<span class="badge badge-casa">Casa</span>` : "";
+      const auctionBadge = f.is_auction ? `<span class="badge badge-auction">🔨 ${escHtml(f.auction_type || "Remate")}</span>` : "";
+      const auctionBanner = f.is_auction ? `<div class="auction-banner">🔨 ${escHtml(f.auction_alert || "Propiedad en remate / liquidación")}</div>` : "";
+
+      const diffHtml =
+        p.uf_m2_diff_pct !== null && p.uf_m2_diff_pct !== undefined
+          ? `<span class="${p.uf_m2_diff_pct <= 0 ? "diff-good" : "diff-bad"}">${p.uf_m2_diff_pct > 0 ? "+" : ""}${p.uf_m2_diff_pct}% vs zona</span>`
+          : `<span class="muted">Sin mediana</span>`;
+
+      const surf = p.surface_useful_m2 || p.surface_total_m2;
+      const specs = [];
+      if (p.bedrooms !== null && p.bedrooms !== undefined) specs.push(`<span class="spec-pill">🛏 ${p.bedrooms}D</span>`);
+      if (p.bathrooms !== null && p.bathrooms !== undefined) specs.push(`<span class="spec-pill">🚿 ${p.bathrooms}B</span>`);
+      if (surf) specs.push(`<span class="spec-pill">📐 ${surf} m²</span>`);
+      if (f.space_label) specs.push(`<span class="spec-pill">${escHtml(f.space_label)}</span>`);
+      if (p.parking) specs.push(`<span class="spec-pill">🚗 ${p.parking} Estac.</span>`);
+      if (p.storage) specs.push(`<span class="spec-pill">📦 Bod.</span>`);
+      if (f.metro_label) {
+        const mCls = f.metro_category === "muy_cerca" ? "metro-near" : f.metro_category === "cerca" ? "metro-mid" : "";
+        specs.push(`<span class="spec-pill ${mCls}">🚇 ${escHtml(f.metro_label)}</span>`);
+      }
+      if (f.metro_future_l7) {
+        specs.push(`<span class="spec-pill metro-l7">🚆 ${escHtml(f.metro_future_l7)}</span>`);
+      }
+      if (f.density_label) {
+        const dCls = f.density_flag === "low" ? "density-low" : f.density_flag === "high_risk" ? "density-risk" : "";
+        specs.push(`<span class="spec-pill ${dCls}">${f.density_flag === "low" ? "🏡" : "🏢"} ${escHtml(f.density_label)}</span>`);
+      }
+
+      // Bloque DS1 + Dividendo
+      let ds1Html = "";
+      if (f.applicable) {
+        const divCls = f.is_ideal_dividend ? "div-ideal" : f.within_dividend_limit ? "div-ok" : "div-over";
+        const boxCls = f.meets_plan ? "ok" : f.within_dividend_limit ? "" : "over";
+        const cf = f.net_rent_cashflow_clp;
+        let cfHtml = "";
+        if (p.estimated_rent_clp) {
+          const cfPos = cf >= 0;
+          cfHtml = `
+            <div class="cashflow-row ${cfPos ? "cashflow-pos" : "cashflow-neg"}">
+              <span>Arriendo zona: <strong>${fmtCLP(p.estimated_rent_clp)}</strong></span>
+              <span><strong>${cfPos ? "+" : ""}${fmtCLP(cf)}/mes</strong> ${cfPos ? "✅ se paga sola" : "vs div."}</span>
+            </div>`;
+        }
+        const ggccNote =
+          p.property_type === "casa"
+            ? "Sin gastos comunes"
+            : `Con GGCC est. (${fmtCLP(f.est_ggcc_clp)}): ~${fmtCLP(f.total_monthly_clp)}/mes`;
+
+        ds1Html = `
+          <div class="ds1-box ${boxCls}">
+            <div class="ds1-top">
+              <span class="tramo-tag ${tramoClass(f.subsidy_code)}" title="${escHtml(f.subsidy_formula || "")}">
+                ${escHtml(f.subsidy_label)} · Sub ${fmtUF(f.subsidy_uf, 0)}
+              </span>
+              <span class="ds1-subline">${f.interest_rate_pct}% a ${f.loan_years}a</span>
+            </div>
+            <div class="div-line">
+              <span class="ds1-subline">Dividendo est.</span>
+              <span class="div-amount ${divCls}">${fmtCLP(f.dividend_clp)}/mes</span>
+            </div>
+            <div class="ds1-subline">
+              Pie+Sub: <strong>${fmtUF(f.total_down_uf, 0)}</strong> (${fmtUF(f.savings_uf, 0)} + ${fmtUF(f.subsidy_uf, 0)}) ·
+              Crédito: <strong>${fmtUF(f.loan_uf, 0)}</strong> (${f.ltv_pct}%)
+            </div>
+            <div class="ds1-subline">${ggccNote}</div>
+            ${cfHtml}
+          </div>`;
+      }
+
+      const hlTags = (p.highlights || []).map(
+        (h) => `<span class="hl-tag ${h.toLowerCase().includes("plan") || h.toLowerCase().includes("ideal") || h.toLowerCase().includes("se paga") ? "drop" : ""}">${escHtml(h)}</span>`
+      );
+      // Mostrar hasta 2 advertencias importantes del plan
+      const warnTags = (f.plan_warnings || []).slice(0, 2).map(
+        (w) => `<span class="hl-tag warn">⚠️ ${escHtml(w)}</span>`
+      );
+
+      const noteHtml = p.notes ? `<div class="note-preview">📝 ${escHtml(p.notes)}</div>` : "";
+      const mainPrice =
+        p.operation === "arriendo" && p.currency_original === "CLP"
+          ? fmtCLP(p.price_clp)
+          : fmtUF(p.price_uf, p.operation === "arriendo" ? 1 : 0);
+      const subPrice =
+        p.operation === "arriendo" && p.currency_original === "CLP"
+          ? fmtUF(p.price_uf, 1)
+          : fmtCLP(p.price_clp);
+
+      return `
+        <article class="prop-card ${f.meets_plan ? "meets-plan" : ""} ${p.is_favorite ? "is-fav" : ""}" data-id="${p.id}">
+          <div class="card-media">
+            <img src="${escHtml(p.image_url || placeholderImg)}" alt="${escHtml(p.title)}" loading="lazy" onerror="this.src='${placeholderImg}'" />
+            <div class="card-badges">
+              <div class="badge-group">${portalBadge}${condBadge}${typeBadge}${auctionBadge}</div>
+              <span class="score-pill ${scoreClass(p.opportunity_score)}">${p.opportunity_score}/100 · ${escHtml(p.opportunity_label)}</span>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div>
+              <h3 class="card-title"><a href="${escHtml(p.url)}" target="_blank" rel="noopener">${escHtml(p.title)}</a></h3>
+              <div class="card-loc">📍 ${escHtml(p.comuna)}${p.address && p.address !== p.title ? " · " + escHtml(p.address) : ""}</div>
+            </div>
+
+            <div class="price-row">
+              <span class="price-main">${mainPrice}</span>
+              <span class="price-sub">${subPrice}</span>
+            </div>
+
+            ${auctionBanner}
+            ${ds1Html}
+
+            <div class="metrics-box">
+              <div class="metric-item">
+                <span class="metric-label">Precio / m²</span>
+                <span class="metric-val">${p.uf_per_m2 ? p.uf_per_m2.toLocaleString("es-CL") + " UF/m²" : "Sin m²"}</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-label">vs Zona / Cap Rate</span>
+                <span class="metric-val">${diffHtml}${p.gross_yield_pct ? ` · ${p.gross_yield_pct}%` : ""}</span>
+              </div>
+            </div>
+
+            <div class="specs-row">${specs.join("")}</div>
+            ${hlTags.length || warnTags.length ? `<div class="highlights">${hlTags.join("")}${warnTags.join("")}</div>` : ""}
+            ${noteHtml}
+          </div>
+
+          <div class="card-footer">
+            <div class="card-actions">
+              <button class="icon-btn ${p.is_favorite ? "fav-active" : ""}" onclick="toggleFavorite(${p.id}, ${p.is_favorite ? "false" : "true"})" title="Favorito">
+                ${p.is_favorite ? "⭐" : "☆"}
+              </button>
+              <a class="icon-btn" href="${escHtml(f.google_maps_url || "#")}" target="_blank" rel="noopener" title="Inspeccionar calle/edificio en Google Maps">🗺️ Maps</a>
+              <button class="icon-btn" onclick="openDetailModal(${p.id})" title="Historial de precio y notas">📈 Notas</button>
+              <button class="icon-btn" onclick="hideProperty(${p.id})" title="Descartar esta oferta">🚫</button>
+            </div>
+            <a class="btn btn-primary btn-sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver aviso ↗</a>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+/* ---------- ACCIONES SOBRE PROPIEDADES ---------- */
+window.toggleFavorite = async function (id, nextVal) {
+  await fetch(`/api/properties/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_favorite: nextVal }),
+  });
+  await Promise.all([loadProperties(), loadMeta()]);
+};
+
+window.hideProperty = async function (id) {
+  await fetch(`/api/properties/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_hidden: true }),
+  });
+  await Promise.all([loadProperties(), loadMeta()]);
+};
+
+window.openDetailModal = async function (id) {
+  const prop = state.items.find((x) => x.id === id);
+  if (!prop) return;
+  const f = prop.finance || {};
+  state.activeModalPropId = id;
+  $("modalTitle").textContent = prop.title;
+  $("modalLink").href = prop.url;
+  $("modalMaps").href = f.google_maps_url || "#";
+  $("modalNotes").value = prop.notes || "";
+  $("modalMeta").innerHTML = `
+    <p class="muted">
+      <strong>${escHtml(prop.portal.toUpperCase())}</strong> · ${escHtml(prop.comuna)} ·
+      Visto desde: ${fmtDate(prop.first_seen_at)} · Última actualización: ${fmtDate(prop.last_seen_at)}
+    </p>
+  `;
+
+  if (f.applicable) {
+    $("modalFinanceDetail").classList.remove("hidden");
+    $("modalFinanceDetail").innerHTML = `
+      <div><strong>${escHtml(f.subsidy_label)}</strong> — ${escHtml(f.subsidy_formula || "")}</div>
+      <div>Ahorro: <strong>${fmtUF(f.savings_uf, 0)}</strong> + Subsidio: <strong>${fmtUF(f.subsidy_uf, 1)}</strong> = Pie total <strong>${fmtUF(f.total_down_uf, 1)}</strong></div>
+      <div>Crédito a financiar: <strong>${fmtUF(f.loan_uf, 1)}</strong> (${f.ltv_pct}%) a <strong>${f.interest_rate_pct}%</strong> en <strong>${f.loan_years} años</strong></div>
+      <div>Dividendo base: ${fmtCLP(f.dividend_base_clp)} · Dividendo estimado (con seguros): <strong>${fmtCLP(f.dividend_clp)}/mes</strong></div>
+      ${prop.description_snippet ? `<p class="muted" style="margin-top:6px;"><em>Descripción:</em> ${escHtml(prop.description_snippet)}</p>` : ""}
+    `;
+  } else {
+    $("modalFinanceDetail").classList.add("hidden");
+  }
+
+  const resp = await fetch(`/api/properties/${id}/history`);
+  const data = await resp.json();
+  const hist = data.history || [];
+  $("modalHistory").innerHTML = hist.length
+    ? hist
+        .map(
+          (h, i) => `
+          <div class="history-item">
+            <span>${fmtDate(h.recorded_at)} ${i === 0 ? "(inicial)" : ""}</span>
+            <strong>${fmtUF(h.price_uf, 1)} · ${fmtCLP(h.price_clp)}</strong>
+          </div>`
+        )
+        .join("")
+    : `<p class="muted">Sin registros previos.</p>`;
+
+  $("detailModal").classList.remove("hidden");
+};
+
+/* ---------- SCRAPER CONTROL ---------- */
+function getCurrentScrapeParams() {
+  const propertyTypes = [];
+  if ($("chkDepto").checked) propertyTypes.push("departamento");
+  if ($("chkCasa").checked) propertyTypes.push("casa");
+  const portals = [];
+  if ($("chkToctoc").checked) portals.push("toctoc");
+  if ($("chkPI").checked) portals.push("portalinmobiliario");
+
+  return {
+    comunas: [...state.selectedComunas],
+    operation: $("scrapeOperation").value,
+    condition: $("scrapeCondition").value,
+    property_types: propertyTypes.length ? propertyTypes : ["departamento"],
+    portals: portals.length ? portals : ["toctoc"],
+    include_rent_comparison: $("chkRentCompare").checked,
+    max_pages_pi: Math.max(1, Math.min(5, Number($("maxPagesPi").value) || 2)),
+    headless: !$("chkVisibleBrowser").checked,
+  };
+}
+
+function applyScrapeParams(p) {
+  if (Array.isArray(p.comunas) && p.comunas.length) {
+    state.selectedComunas = [...p.comunas];
+    renderSelectedComunas();
+  }
+  if (p.operation) $("scrapeOperation").value = p.operation;
+  if (p.condition) $("scrapeCondition").value = p.condition;
+  if (Array.isArray(p.property_types)) {
+    $("chkDepto").checked = p.property_types.includes("departamento");
+    $("chkCasa").checked = p.property_types.includes("casa");
+  }
+  if (Array.isArray(p.portals)) {
+    $("chkToctoc").checked = p.portals.includes("toctoc");
+    $("chkPI").checked = p.portals.includes("portalinmobiliario");
+  }
+  if (p.include_rent_comparison !== undefined) $("chkRentCompare").checked = !!p.include_rent_comparison;
+  if (p.max_pages_pi) $("maxPagesPi").value = p.max_pages_pi;
+  if (p.headless !== undefined) $("chkVisibleBrowser").checked = !p.headless;
+}
+
+function updateScrapeUI(status) {
+  if (!status) return;
+  const running = !!status.running;
+  $("btnStartScrape").disabled = running;
+  $("btnCancelScrape").classList.toggle("hidden", !running);
+
+  if (running || (status.logs && status.logs.length)) {
+    $("progressBox").classList.remove("hidden");
+    $("progressStep").textContent = status.current_step || status.status;
+    const st = status.stats || {};
+    $("progressStats").textContent = `Procesados: ${st.total || 0} | Nuevos: ${st.new || 0} | Bajas: ${st.price_drops || 0}`;
+    const pct = status.steps_total ? Math.min(100, Math.round((status.steps_done / status.steps_total) * 100)) : 0;
+    $("progressBar").style.width = `${running && pct < 10 ? 10 : pct}%`;
+    const logsEl = $("scrapeLogs");
+    logsEl.textContent = (status.logs || []).join("\n");
+    logsEl.scrollTop = logsEl.scrollHeight;
+  }
+
+  if (status.waiting_for_user) {
+    $("verifyBanner").classList.remove("hidden");
+    $("verifyMessage").textContent = status.waiting_message;
+  } else {
+    $("verifyBanner").classList.add("hidden");
+  }
+}
+
+function startPolling() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(async () => {
+    const resp = await fetch("/api/scrape/status");
+    const st = await resp.json();
+    updateScrapeUI(st);
+    if (!st.running) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+      await Promise.all([loadMeta(), loadProperties()]);
+    }
+  }, 1400);
+}
+
+/* ---------- PERFILES ---------- */
+async function loadProfiles() {
+  const resp = await fetch("/api/profiles");
+  const data = await resp.json();
+  state.profiles = data.profiles || [];
+  const sel = $("profileSelect");
+  sel.innerHTML =
+    `<option value="">Cargar perfil guardado (${state.profiles.length})...</option>` +
+    state.profiles.map((pr) => `<option value="${pr.id}">${escHtml(pr.name)}</option>`).join("");
+}
+
+/* ---------- MODALES EXTRA ---------- */
+function openBenchModal() {
+  const body = $("benchTableBody");
+  if (!state.benchmarks.length) {
+    body.innerHTML = `<tr><td colspan="7" class="muted">Todavía no hay referencias de arriendo guardadas.</td></tr>`;
+  } else {
+    body.innerHTML = state.benchmarks
+      .map(
+        (b) => `
+        <tr>
+          <td><strong>${escHtml(b.comuna_name)}</strong></td>
+          <td>${escHtml(b.property_type)}</td>
+          <td>${b.bedrooms === -1 ? "Todos (general)" : `${b.bedrooms} dorm.`}</td>
+          <td><strong>${fmtCLP(b.median_rent_clp)}</strong> (${fmtUF(b.median_rent_uf, 1)})</td>
+          <td>${fmtCLP(b.avg_rent_clp)}</td>
+          <td>${b.median_clp_per_m2 ? fmtCLP(b.median_clp_per_m2) + "/m²" : "—"}</td>
+          <td>${b.sample_count}</td>
+        </tr>`
+      )
+      .join("");
+  }
+  $("benchModal").classList.remove("hidden");
+}
+
+async function openRunsModal() {
+  const resp = await fetch("/api/runs");
+  const data = await resp.json();
+  const runs = data.runs || [];
+  $("runsTableBody").innerHTML = runs.length
+    ? runs
+        .map(
+          (r) => `
+          <tr>
+            <td>${fmtDate(r.started_at)}</td>
+            <td>${escHtml(r.status)}</td>
+            <td>${escHtml(r.params && r.params.comunas ? r.params.comunas.join(", ") : "—")}</td>
+            <td>${r.total_scraped}</td>
+            <td>${r.new_count}</td>
+            <td>${r.price_drops_count}</td>
+            <td>${escHtml(r.summary || "")}</td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" class="muted">Aún no hay búsquedas registradas.</td></tr>`;
+  $("runsModal").classList.remove("hidden");
+}
+
+/* ---------- EVENTOS ---------- */
+function wireEvents() {
+  $("btnToggleFinance").addEventListener("click", () => {
+    const hidden = $("financeBody").classList.toggle("hidden");
+    $("btnToggleFinance").textContent = hidden ? "Mostrar" : "Ocultar";
+  });
+  $("btnApplyFinance").addEventListener("click", saveAndRecalculateFinance);
+  [
+    "finSavingsUf", "finSubsidyMode", "finT3Sub", "finT4Sub", "finRateUsed",
+    "finNewDiscount", "finYears", "finMaxDivDepto", "finIdealDivDepto", "finMaxDivCasa",
+    "finAllow2dT2", "finInsurance", "finParkingStrict",
+  ].forEach((id) => {
+    $(id).addEventListener("change", saveAndRecalculateFinance);
+  });
+
+  $("btnAddComuna").addEventListener("click", () => {
+    addComuna($("comunaInput").value);
+    $("comunaInput").value = "";
+  });
+  $("comunaInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addComuna($("comunaInput").value);
+      $("comunaInput").value = "";
+    }
+  });
+  document.querySelectorAll(".chip-btn").forEach((btn) => {
+    btn.addEventListener("click", () => addComuna(btn.dataset.comuna));
+  });
+
+  $("btnToggleScraper").addEventListener("click", () => {
+    const hidden = $("scraperBody").classList.toggle("hidden");
+    $("btnToggleScraper").textContent = hidden ? "Mostrar" : "Ocultar";
+  });
+
+  $("btnStartScrape").addEventListener("click", async () => {
+    const params = getCurrentScrapeParams();
+    if (!params.comunas.length) {
+      alert("Agrega al menos una comuna para buscar.");
+      return;
+    }
+    const resp = await fetch("/api/scrape/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      alert(err.detail || "No se pudo iniciar la búsqueda");
+      return;
+    }
+    const st = await resp.json();
+    $("fOperation").value = params.operation;
+    updateScrapeUI(st);
+    startPolling();
+  });
+
+  $("btnCancelScrape").addEventListener("click", async () => {
+    await fetch("/api/scrape/cancel", { method: "POST" });
+  });
+  $("btnResumeScrape").addEventListener("click", async () => {
+    await fetch("/api/scrape/resume", { method: "POST" });
+    $("verifyBanner").classList.add("hidden");
+  });
+
+  $("btnSaveProfile").addEventListener("click", async () => {
+    const name = prompt("Nombre para este perfil de búsqueda:");
+    if (!name || !name.trim()) return;
+    await fetch("/api/profiles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim(), params: getCurrentScrapeParams() }),
+    });
+    await loadProfiles();
+  });
+
+  $("profileSelect").addEventListener("change", (e) => {
+    const id = Number(e.target.value);
+    const pr = state.profiles.find((x) => x.id === id);
+    if (pr && pr.params) applyScrapeParams(pr.params);
+  });
+
+  const filterIds = [
+    "fOperation", "fComuna", "fTramo", "fCondition", "fType", "fPortal", "fMetro", "fSort",
+    "fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch",
+    "fMeetsPlan", "fAuctions", "fExcludeGuetos", "fParking", "fFavs", "fDrops",
+  ];
+  let debounce = null;
+  filterIds.forEach((id) => {
+    const el = $(id);
+    const ev = el.tagName === "INPUT" && el.type !== "checkbox" ? "input" : "change";
+    el.addEventListener(ev, () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(loadProperties, ev === "input" ? 240 : 0);
+    });
+  });
+
+  $("btnResetFilters").addEventListener("click", () => {
+    $("fOperation").value = "venta";
+    $("fComuna").value = "";
+    $("fTramo").value = "todos";
+    $("fCondition").value = "todas";
+    $("fType").value = "todos";
+    $("fPortal").value = "todos";
+    $("fMetro").value = "todas";
+    $("fSort").value = "score_desc";
+    ["fMinUf", "fMaxUf", "fMaxDiv", "fMinBeds", "fMinBaths", "fMinSurface", "fSearch"].forEach((i) => ($(i).value = ""));
+    $("fMeetsPlan").checked = true;
+    $("fExcludeGuetos").checked = true;
+    ["fAuctions", "fParking", "fFavs", "fDrops"].forEach((i) => ($(i).checked = false));
+    loadProperties();
+  });
+
+  $("btnExport").addEventListener("click", () => {
+    window.location.href = `/api/export?${buildFilterQuery()}`;
+  });
+  $("btnBenchmarks").addEventListener("click", openBenchModal);
+  $("btnRuns").addEventListener("click", openRunsModal);
+  $("btnBackup").addEventListener("click", () => $("backupModal").classList.remove("hidden"));
+  $("btnLogout").addEventListener("click", async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  });
+  $("btnUploadBackup").addEventListener("click", async () => {
+    const inp = $("backupFileInput");
+    if (!inp.files || !inp.files.length) {
+      alert("Selecciona un archivo inmobiliaria.db primero.");
+      return;
+    }
+    if (!confirm("¿Seguro que quieres reemplazar la base actual con este archivo?")) return;
+    const fd = new FormData();
+    fd.append("file", inp.files[0]);
+    const resp = await fetch("/api/backup/upload", { method: "POST", body: fd });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      alert(err.detail || "No se pudo subir la base de datos.");
+      return;
+    }
+    $("backupModal").classList.add("hidden");
+    await Promise.all([loadMeta(), loadProfiles(), loadProperties()]);
+    alert("Base de datos actualizada correctamente.");
+  });
+
+  $("ufBadge").addEventListener("click", async () => {
+    const val = prompt("Ingresa el valor de la UF en pesos CLP (o vacío para actualizar online):", Math.round(state.ufClp));
+    if (val === null) return;
+    if (!val.trim()) {
+      await loadMeta(true);
+      await loadProperties();
+      return;
+    }
+    const num = Number(val.replace(/[^\d.]/g, ""));
+    if (num > 10000) {
+      await fetch("/api/uf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: num }),
+      });
+      await Promise.all([loadMeta(), loadProperties()]);
+    }
+  });
+
+  $("btnSaveNotes").addEventListener("click", async () => {
+    if (!state.activeModalPropId) return;
+    await fetch(`/api/properties/${state.activeModalPropId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes: $("modalNotes").value }),
+    });
+    $("detailModal").classList.add("hidden");
+    await loadProperties();
+  });
+
+  document.querySelectorAll("[data-close]").forEach((el) => {
+    el.addEventListener("click", () => $(el.dataset.close).classList.add("hidden"));
+  });
+}
+
+(async function init() {
+  // En pantallas de celular, colapsar los paneles grandes al inicio para ver las ofertas de inmediato
+  if (window.innerWidth <= 720) {
+    $("financeBody").classList.add("hidden");
+    $("btnToggleFinance").textContent = "Mostrar";
+    $("scraperBody").classList.add("hidden");
+    $("btnToggleScraper").textContent = "Mostrar";
+  }
+  wireEvents();
+  await Promise.all([loadMeta(), loadProfiles()]);
+  await loadProperties();
+})();
