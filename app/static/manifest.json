@@ -1,6 +1,6 @@
 {
-  "name": "Buscador Inmobiliario DS1",
-  "short_name": "Buscador DS1",
+  "name": "MiHogar — Buscador DS1",
+  "short_name": "MiHogar",
   "description": "Buscador inmobiliario Chile con simulador DS1 Tramo 2/3/4, dividendo real, Metro/L7 y arriendos.",
   "start_url": "/",
   "display": "standalone",

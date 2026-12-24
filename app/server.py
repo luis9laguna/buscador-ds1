@@ -19,7 +19,7 @@ from app.scrapers.runner import scrape_manager
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="Buscador Inmobiliario Chile — DS1 & Inversión", version="2.2.0")
+app = FastAPI(title="MiHogar — Buscador Inmobiliario Chile", version="2.3.0")
 
 
 @app.on_event("startup")
@@ -68,9 +68,9 @@ class LoginRequest(BaseModel):
 class ScrapeRequest(BaseModel):
     comunas: list[str] = Field(
         default_factory=lambda: [
-            "conchali", "quinta-normal", "recoleta", "independencia", "renca",
-            "quilicura", "maipu", "santiago", "la-florida", "macul",
-            "nunoa", "la-reina",
+            "conchali", "quinta-normal", "la-florida", "san-miguel", "penalolen",
+            "recoleta", "independencia", "renca", "quilicura", "maipu",
+            "santiago", "macul", "nunoa", "la-reina",
         ]
     )
     operation: str = "venta"

@@ -5,8 +5,9 @@ const state = {
   comunasInDb: [],
   filterComunas: [],
   selectedComunas: [
-    "conchali", "quinta-normal", "recoleta", "independencia", "renca",
-    "quilicura", "maipu", "santiago", "la-florida", "macul", "nunoa", "la-reina",
+    "conchali", "quinta-normal", "la-florida", "san-miguel", "penalolen",
+    "recoleta", "independencia", "renca", "quilicura", "maipu",
+    "santiago", "macul", "nunoa", "la-reina",
   ],
   benchmarks: [],
   ufClp: 41614,
@@ -177,8 +178,16 @@ function addComuna(inputVal) {
 function renderFilterComunaChips() {
   const wrap = $("filterComunaChips");
   if (!wrap) return;
-  const excl = new Set(["estacion-central", "penalolen"]);
-  const visible = state.comunasInDb.filter((c) => !excl.has(c.slug));
+  const excl = new Set(["estacion-central"]);
+  const priority = { "conchali": 1, "quinta-normal": 2, "la-florida": 3 };
+  const visible = state.comunasInDb
+    .filter((c) => !excl.has(c.slug))
+    .sort((a, b) => {
+      const pa = priority[a.slug] || 99;
+      const pb = priority[b.slug] || 99;
+      if (pa !== pb) return pa - pb;
+      return a.name.localeCompare(b.name, "es");
+    });
 
   const allActive = state.filterComunas.length === 0;
   let html = `<button type="button" class="comuna-filter-pill ${allActive ? "active" : ""}" data-slug="">Todas</button>`;
@@ -252,7 +261,6 @@ async function loadMeta(refreshUf = false) {
   renderSelectedComunas();
 
   if (data.auth_enabled) $("btnLogout").classList.remove("hidden");
-  if (data.gist_sync && data.gist_sync.enabled) $("gistSyncBadge").classList.remove("hidden");
   // En modo web/nube ocultar "Actualizar ofertas" del menú principal si no se usa Playwright
   if (state.cloudMode || !data.playwright_available) {
     $("menuScrape").classList.add("hidden");
@@ -286,7 +294,7 @@ function buildFilterQuery() {
   if ($("fSearch").value.trim()) q.set("search_text", $("fSearch").value.trim());
   if ($("fMeetsPlan").checked) q.set("only_meets_plan", "true");
   if ($("fAuctions").checked) q.set("only_auctions", "true");
-  q.set("exclude_comunas", "estacion-central,penalolen");
+  q.set("exclude_comunas", "estacion-central");
   if ($("fFavs").checked) q.set("only_favorites", "true");
   if ($("fDrops").checked) q.set("only_price_drops", "true");
   return q.toString();

@@ -165,19 +165,20 @@ def enrich_properties(
         p["days_tracked"] = days_tracked
 
         # Puntaje aditivo transparente (0-100) según prioridad exacta del usuario:
-        # 1) 3D + Estacionamiento (hasta 39 pts)
-        # 2) Cercanía al Metro / Próxima L7 <= 800m (hasta 20 pts)
-        # 3) Casa > Departamento (hasta 12 pts)
-        # 4) Comuna preferida: Conchalí (+10) > Quinta Normal (+6) > La Florida (+3)
-        # 5) Precio / Dividendo / UF/m² (hasta 19 pts)
+        # 1) 3D + Estacionamiento (hasta 37 pts)
+        # 2) Cercanía al Metro / Próxima L7 <= 800m (hasta 19 pts)
+        # 3) Casa > Departamento (hasta 11 pts)
+        # 4) Superficie >= 50 m² (hasta 6 pts)
+        # 5) Comuna preferida: Conchalí (+10) > Quinta Normal (+6) > La Florida (+3)
+        # 6) Precio / Dividendo / UF/m² (hasta 17 pts)
         score = 0.0
         score_breakdown: list[str] = []
         highlights: list[str] = []
 
-        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 39 pts)
+        # 1. Dormitorios + Estacionamiento (lo que más suma por mucho: hasta 37 pts)
         if beds is not None and int(beds) >= 3:
-            score += 23
-            score_breakdown.append(f"+23 pts: {beds} dormitorios")
+            score += 21
+            score_breakdown.append(f"+21 pts: {beds} dormitorios")
         elif beds == 2 and price_uf is not None and float(price_uf) <= cfg.t2_max_uf:
             score += 9
             score_breakdown.append("+9 pts: 2D económico (DS1 Tramo 2)")
@@ -190,33 +191,43 @@ def enrich_properties(
             score_breakdown.append(f"+16 pts: Estacionamiento confirmado ({p.get('parking') or 1})")
             highlights.append("Estacionamiento confirmado")
 
-        # 2. Cercanía al Metro operativo o Próxima Línea 7 <= 800m (hasta 20 pts)
+        # 2. Cercanía al Metro operativo o Próxima Línea 7 <= 800m (hasta 19 pts)
         eff_m = fin.get("metro_effective_distance_m")
         if fin.get("metro_category") == "muy_cerca":
-            score += 20
+            score += 19
             if fin.get("l7_category") == "muy_cerca" and (fin.get("metro_actual_category") != "muy_cerca"):
-                score_breakdown.append(f"+20 pts: Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)")
+                score_breakdown.append(f"+19 pts: Próxima {fin['l7_station']} ({fin['l7_distance_m']} m)")
                 highlights.append(f"A {fin['l7_walk_min']} min de Próxima {fin['l7_station']}")
             else:
-                score_breakdown.append(f"+20 pts: Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)")
+                score_breakdown.append(f"+19 pts: Muy cerca Metro {fin['metro_station']} ({fin['metro_distance_m']} m)")
                 highlights.append(f"A {fin['metro_walk_min']} min de Metro {fin['metro_station']}")
         elif fin.get("metro_category") == "cerca":
-            score += 11
-            score_breakdown.append(f"+11 pts: Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)")
+            score += 10
+            score_breakdown.append(f"+10 pts: Cerca Metro {fin.get('metro_station') or ''} ({eff_m or '≤1.2km'} m)")
         elif eff_m is not None and eff_m <= 1800:
             score += 4
             score_breakdown.append(f"+4 pts: Metro a {eff_m / 1000:.1f} km")
 
-        # 3. Casa suma más que Departamento (hasta 12 pts)
+        # 3. Casa suma más que Departamento (hasta 11 pts)
         if p_type == "casa":
-            score += 12
-            score_breakdown.append("+12 pts: Casa (sin GGCC)")
+            score += 11
+            score_breakdown.append("+11 pts: Casa (sin GGCC)")
             highlights.append("Casa (sin GGCC)")
         else:
             score += 3
             score_breakdown.append("+3 pts: Departamento")
 
-        # 4. Comunas preferidas (Conchalí +10 > Quinta Normal +6 > La Florida +3)
+        # 4. Superficie >= 50 m² (hasta 6 pts)
+        if surface is not None:
+            s_val = float(surface)
+            if s_val >= 60:
+                score += 6
+                score_breakdown.append(f"+6 pts: Amplia ({s_val:.0f} m²)")
+            elif s_val >= 50:
+                score += 4
+                score_breakdown.append(f"+4 pts: Buen tamaño ({s_val:.0f} m² ≥ 50 m²)")
+
+        # 5. Comunas preferidas (Conchalí +10 > Quinta Normal +6 > La Florida +3)
         if c_slug == "conchali":
             score += 10
             score_breakdown.append("+10 pts: Comuna preferida (Conchalí)")
@@ -227,15 +238,15 @@ def enrich_properties(
             score += 3
             score_breakdown.append("+3 pts: Comuna preferida (La Florida)")
 
-        # 5. Precio / Dividendo / Valor relativo (hasta 19 pts)
+        # 6. Precio / Dividendo / Valor relativo (hasta 17 pts)
         if fin.get("applicable"):
             if fin.get("is_ideal_dividend"):
-                score += 13
-                score_breakdown.append(f"+13 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+                score += 11
+                score_breakdown.append(f"+11 pts: Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
                 highlights.append(f"Dividendo ideal (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
             elif fin.get("within_dividend_limit"):
-                score += 8
-                score_breakdown.append(f"+8 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
+                score += 7
+                score_breakdown.append(f"+7 pts: Dividendo dentro del límite (${fin['dividend_clp']:,.0f}/mes)".replace(",", "."))
 
             if fin.get("subsidy_code") == "ds1_t2":
                 score += 3
